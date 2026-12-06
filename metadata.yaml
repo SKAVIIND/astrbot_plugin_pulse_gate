@@ -1,0 +1,8 @@
+name: astrbot_plugin_pulse_gate
+desc: "BGE 两层感知 + 心跳合并：判断该不该接话，并让回复有呼吸感"
+short_desc: "先判断该不该开口，再像人一样停顿后回复"
+author: SKAVIIND
+version: 1.0.0
+display_name: 心跳感知
+repo: "https://github.com/SKAVIIND/astrbot_plugin_pulse_gate"
+astrbot_version: ">=4.26,<5"

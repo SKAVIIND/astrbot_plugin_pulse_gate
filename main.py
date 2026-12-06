@@ -1,0 +1,927 @@
+"""AstrBot 感知层插件：BGE 两层漏斗，只决定“回不回”，不负责生成回复。
+
+工作方式：
+- 每条消息先做意图（REPLY / IGNORE）和目标对象（是否对 Bot 说）判断
+- 忽略的消息调用 event.stop_event()，AstrBot 默认 LLM 不会回复
+- 允许的消息设置 is_wake / is_at_or_wake_command，让 AstrBot 继续走原有
+  persona、LLM Provider、NapCat/AstrBot 适配器链路
+- 支持随机心跳延迟、消息合并、冷却、每群预算、群白名单
+
+回复生成、人格、模型提供商全部继续使用 AstrBot 自己的配置。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import math
+import random
+import re
+import time
+from collections import deque
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Deque, Dict, List, Optional, Tuple
+
+import requests
+
+from astrbot.api import AstrBotConfig, logger
+from astrbot.api.event import AstrMessageEvent, filter
+from astrbot.api.message_components import At, Image, Plain, Reply
+from astrbot.api.star import Context, Star
+
+
+DEFAULT_POLICY: Dict[str, Any] = {
+    "intent": {
+        "reply_templates": [
+            "@assistant 帮我看看这个报错",
+            "assistant 你觉得这个方案怎么样",
+            "这个报错是什么原因导致的",
+            "帮我解释一下这个概念",
+            "这个参数怎么调",
+        ],
+        "ignore_templates": [
+            "今天中午吃什么",
+            "晚安各位",
+            "111 111 111",
+            "群友之间互相聊天",
+            "和我无关的群聊",
+        ],
+    },
+    "target": {
+        "to_bot_templates": [
+            "A对assistant说：帮我看看这个",
+            "@assistant 你觉得呢",
+            "回复assistant的消息",
+            "问assistant一个问题",
+        ],
+        "not_to_bot_templates": [
+            "A对B说：你预算多少",
+            "群友之间互相聊天",
+            "在群里泛问，没有明确对象",
+            "提到assistant但不是在问她",
+        ],
+        "third_person_markers": ["刚才说的", "之前说的", "那个说法", "提过", "说过"],
+        "direct_address_markers": ["你觉得", "在吗", "帮我", "看一下", "解释", "怎么", "来张图"],
+    },
+}
+
+
+@dataclass
+class Record:
+    message_id: str
+    sender: str
+    user_id: str
+    text: str
+    components: List[Any] = field(default_factory=list)
+    is_bot: bool = False
+    is_private: bool = False
+    mentions_bot: bool = False
+    reply_to_bot: bool = False
+    reply_to_other: bool = False
+    reply_sender: str = ""
+    timestamp: float = field(default_factory=time.time)
+
+
+@dataclass
+class SessionState:
+    history: Deque[Record] = field(default_factory=lambda: deque(maxlen=30))
+    pending: List[Record] = field(default_factory=list)
+    message_index: int = 0
+    last_reply_index: Optional[int] = None
+    last_reply_at: float = 0.0
+    reply_times: List[float] = field(default_factory=list)
+    latest_event: Any = None
+    merge_timer: Optional[asyncio.Task] = None
+    merge_generation: int = 0
+    merge_direct: bool = False
+    merge_mode: str = "both"
+    seen_ids: Deque[str] = field(default_factory=lambda: deque(maxlen=100))
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+
+
+class BgeClient:
+    def __init__(self, endpoint: str, model: str, timeout: float):
+        self.endpoint = endpoint
+        self.model = model
+        self.timeout = timeout
+        self._cache: Dict[str, List[float]] = {}
+
+    def embed(self, texts: List[str]) -> List[List[float]]:
+        if not texts:
+            return []
+        pending = [text for text in texts if text not in self._cache]
+        if pending:
+            response = requests.post(
+                self.endpoint,
+                json={"input": pending, "model": self.model},
+                timeout=self.timeout,
+            )
+            response.raise_for_status()
+            payload = response.json()
+            data = payload.get("data")
+            if not isinstance(data, list) or len(data) != len(pending):
+                raise RuntimeError(f"BGE 返回异常: {str(payload)[:200]}")
+            data = sorted(data, key=lambda item: int(item.get("index", 0)))
+            for text, item in zip(pending, data):
+                self._cache[text] = list(item["embedding"])
+        return [self._cache[text] for text in texts]
+
+    @staticmethod
+    def cosine(a: List[float], b: List[float]) -> float:
+        dot = sum(x * y for x, y in zip(a, b))
+        na = math.sqrt(sum(x * x for x in a))
+        nb = math.sqrt(sum(y * y for y in b))
+        if not na or not nb:
+            return 0.0
+        return dot / (na * nb)
+
+    def score_labels(
+        self, text: str, labels: Dict[str, List[str]]
+    ) -> Dict[str, Tuple[float, str]]:
+        vector = self.embed([text])[0]
+        result: Dict[str, Tuple[float, str]] = {}
+        for label, templates in labels.items():
+            best_score, best_template = -1.0, ""
+            for template, template_vector in zip(templates, self.embed(templates)):
+                score = self.cosine(vector, template_vector)
+                if score > best_score:
+                    best_score, best_template = score, template
+            result[label] = (best_score, best_template)
+        return result
+
+
+class PerceptionRouterPlugin(Star):
+    """BGE 感知层：意图漏斗 + 目标对象漏斗 + 防过度回应。"""
+
+    def __init__(self, context: Context, config: AstrBotConfig | None = None):
+        super().__init__(context)
+        self.config = config or {}
+        self.policy = self._load_policy()
+        self.intent_labels = {
+            "REPLY": list((self.policy.get("intent") or {}).get("reply_templates") or [])
+            or DEFAULT_POLICY["intent"]["reply_templates"],
+            "IGNORE": list((self.policy.get("intent") or {}).get("ignore_templates") or [])
+            or DEFAULT_POLICY["intent"]["ignore_templates"],
+        }
+        self.target_labels = {
+            "TO_BOT": list((self.policy.get("target") or {}).get("to_bot_templates") or [])
+            or DEFAULT_POLICY["target"]["to_bot_templates"],
+            "NOT_TO_BOT": list(
+                (self.policy.get("target") or {}).get("not_to_bot_templates") or []
+            )
+            or DEFAULT_POLICY["target"]["not_to_bot_templates"],
+        }
+        self.third_markers = list(
+            (self.policy.get("target") or {}).get("third_person_markers") or []
+        )
+        self.direct_markers = list(
+            (self.policy.get("target") or {}).get("direct_address_markers") or []
+        )
+        self.bot_names = self._cfg_list("bot_names", "assistant,assistant,小assistant")
+        self.bge = BgeClient(
+            endpoint=str(
+                self._cfg(
+                    "bge_endpoint", "http://127.0.0.1:8000/v1/embeddings"
+                )
+            ),
+            model=str(self._cfg("bge_model", "bge-small-zh-v1.5")),
+            timeout=float(self._cfg("bge_timeout", 20)),
+        )
+        self.sessions: Dict[str, SessionState] = {}
+        self.bge_ready = False
+
+    async def initialize(self):
+        try:
+            await asyncio.to_thread(
+                self.bge.embed,
+                self.intent_labels["REPLY"]
+                + self.intent_labels["IGNORE"]
+                + self.target_labels["TO_BOT"]
+                + self.target_labels["NOT_TO_BOT"],
+            )
+            self.bge_ready = True
+            logger.info(
+                "[pulse-gate] BGE 模板已预热 | intent=%d target=%d",
+                len(self.intent_labels["REPLY"]) + len(self.intent_labels["IGNORE"]),
+                len(self.target_labels["TO_BOT"]) + len(self.target_labels["NOT_TO_BOT"]),
+            )
+        except Exception as exc:
+            logger.warning("[pulse-gate] BGE 预热失败，将按需重试: %s", exc)
+
+    def _cfg(self, key: str, default: Any = None) -> Any:
+        try:
+            value = self.config.get(key, default)
+        except Exception:
+            return default
+        return default if value is None else value
+
+    def _cfg_list(self, key: str, default: str) -> List[str]:
+        raw = str(self._cfg(key, default) or "")
+        return [item.strip() for item in re.split(r"[,，\n]", raw) if item.strip()]
+
+    def _load_policy(self) -> Dict[str, Any]:
+        path_value = str(self._cfg("policy_path", "policy.json") or "policy.json")
+        path = Path(path_value)
+        if not path.is_absolute():
+            path = Path(__file__).resolve().parent / path
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                logger.info("[pulse-gate] 已加载 policy: %s", path)
+                return data
+        except Exception as exc:
+            logger.warning("[pulse-gate] policy 加载失败 %s: %s", path, exc)
+        return DEFAULT_POLICY
+
+    def _session(self, event: AstrMessageEvent) -> SessionState:
+        key = event.unified_msg_origin
+        if key not in self.sessions:
+            self.sessions[key] = SessionState()
+        return self.sessions[key]
+
+    def _already_handled(self, event: AstrMessageEvent) -> bool:
+        """是否已经被其他插件处理，不再进入心跳/LLM 延迟。"""
+        try:
+            if event.is_stopped():
+                return True
+        except Exception:
+            pass
+        # 插件已经自己发过消息（例如复读插件直接 event.send）
+        if getattr(event, "_has_send_oper", False):
+            return True
+        # 插件明确禁止默认 LLM（例如吃什么插件 should_call_llm(True)）
+        if getattr(event, "call_llm", False):
+            return True
+        # 插件自己发起了 LLM 请求
+        try:
+            if event.get_extra("provider_request"):
+                return True
+        except Exception:
+            pass
+        return False
+
+    def _ignored_platform(self, event: AstrMessageEvent) -> bool:
+        """当前平台是否被排除（例如 WebUI 内置 webchat）。"""
+        ignored = [item.lower() for item in self._cfg_list("ignore_platforms", "webchat")]
+        if not ignored:
+            return False
+        keys: List[str] = []
+        for getter in ("get_platform_name", "get_platform_id"):
+            try:
+                value = getattr(event, getter)()
+            except Exception:
+                value = None
+            if value:
+                keys.append(str(value).strip().lower())
+        try:
+            meta = getattr(event, "platform_meta", None)
+            if meta is not None:
+                for attr in ("name", "id"):
+                    value = getattr(meta, attr, "")
+                    if value:
+                        keys.append(str(value).strip().lower())
+        except Exception:
+            pass
+        return any(item in keys for item in ignored)
+
+    def _mode(self, event: AstrMessageEvent) -> str:
+        """返回当前会话的工作模式：both / heartbeat / perception / off。"""
+        try:
+            is_private = event.is_private_chat()
+        except Exception:
+            is_private = False
+        key = "private_mode" if is_private else "group_mode"
+        default = "heartbeat" if is_private else "both"
+        mode = str(self._cfg(key, default) or default).lower()
+        if mode not in ("both", "heartbeat", "perception", "off"):
+            mode = default
+        return mode
+
+    def _managed(self, event: AstrMessageEvent) -> bool:
+        mode = self._mode(event)
+        if mode == "off":
+            return False
+        if event.is_private_chat():
+            return True
+        whitelist = self._cfg_list("group_whitelist", "")
+        if not whitelist:
+            return True
+        group_id = str(event.get_group_id() or "")
+        return group_id in whitelist
+
+    def _is_bot(self, value: Any, self_id: str) -> bool:
+        text = str(value or "").strip().lower().lstrip("@")
+        if not text:
+            return False
+        if self_id and text == self_id.lower():
+            return True
+        return any(name and name in text for name in self.bot_names)
+
+    def _mention_role(self, text: str) -> str:
+        lower = text.lower()
+        aliases = [name for name in self.bot_names if name]
+        if not aliases or not any(alias in lower for alias in aliases):
+            return "none"
+        escaped = "|".join(
+            re.escape(alias) for alias in sorted(aliases, key=len, reverse=True)
+        )
+        if re.search(rf"@\s*(?:{escaped})", text, re.I):
+            return "vocative"
+        markers = self.direct_markers or ["你觉得", "在吗", "帮我", "看一下", "解释", "怎么"]
+        marker_pattern = "|".join(re.escape(item) for item in markers)
+        third = self.third_markers or ["刚才说的", "之前说的", "那个说法", "提过", "说过"]
+        third_pattern = "|".join(re.escape(item) for item in third)
+
+        # 第三人称优先：assistant 刚才说的...
+        if re.search(
+            rf"(?:{escaped})[\s，,。！？!?、：:]*(?:{third_pattern})", text, re.I
+        ):
+            return "third_person"
+
+        # assistant，你觉得... / assistant 在吗
+        if re.search(
+            rf"(^|[\s，,。！？!?、：:@])(?:{escaped})(?=[，,：:\s]*(?:{marker_pattern}))",
+            text,
+            re.I,
+        ):
+            return "vocative"
+
+        # 只要名字出现在句首/标点后，就视为当面叫 Bot。
+        # assistant / assistant? / assistant出来 / assistant 这个报错 / assistant我喜欢你
+        # 第三人称（assistant 刚才说的 / assistant 那个说法）已经在上面的 third_person 分支返回。
+        if re.search(
+            rf"(^|[\s，,。！？!?、：:])@?(?:{escaped})", text, re.I
+        ):
+            return "vocative"
+
+        if re.search(rf"(问|叫|找)(一下)?\s*(?:{escaped})", text, re.I):
+            return "vocative"
+        return "mention"
+
+    def _extract(
+        self, event: AstrMessageEvent
+    ) -> Tuple[str, bool, bool, bool, str]:
+        self_id = str(event.get_self_id() or "")
+        parts: List[str] = []
+        mentions_bot = False
+        reply_to_bot = False
+        reply_to_other = False
+        reply_sender = ""
+        try:
+            components = event.get_messages() or []
+        except Exception:
+            components = []
+        for component in components:
+            if isinstance(component, Plain):
+                parts.append(str(component.text or ""))
+            elif isinstance(component, At):
+                name = str(getattr(component, "name", "") or "")
+                qq = str(getattr(component, "qq", "") or "")
+                if self._is_bot(qq, self_id) or self._is_bot(name, self_id):
+                    mentions_bot = True
+            elif isinstance(component, Reply):
+                sender_id = str(getattr(component, "sender_id", "") or "")
+                sender_nickname = str(getattr(component, "sender_nickname", "") or "")
+                qq = str(getattr(component, "qq", "") or "")
+                reply_sender = sender_nickname or sender_id or qq
+                if (
+                    self._is_bot(sender_id, self_id)
+                    or self._is_bot(sender_nickname, self_id)
+                    or self._is_bot(qq, self_id)
+                ):
+                    reply_to_bot = True
+                else:
+                    reply_to_other = True
+        text = "".join(parts).strip() or str(event.message_str or "").strip()
+        if not text and any(isinstance(component, Image) for component in components):
+            text = "[图片]"
+        return text, mentions_bot, reply_to_bot, reply_to_other, reply_sender
+
+    def _drop(self, event: AstrMessageEvent, reason: str) -> None:
+        """按 enforce 配置决定是否阻止 AstrBot 默认 LLM 回复。"""
+        if bool(self._cfg("enforce", False)):
+            logger.debug("[pulse-gate] IGNORE | %s | %s", event.message_str, reason)
+            event.stop_event()
+        elif bool(self._cfg("debug", False)):
+            logger.info(
+                "[pulse-gate] SHADOW IGNORE | %s | %s",
+                event.message_str,
+                reason,
+            )
+
+    def _record_user(
+        self,
+        event: AstrMessageEvent,
+        text: str,
+        mentions_bot: bool,
+        reply_to_bot: bool,
+        reply_to_other: bool,
+        reply_sender: str,
+    ) -> Record:
+        message_id = str(getattr(event.message_obj, "message_id", "") or "")
+        try:
+            is_private = bool(event.is_private_chat())
+        except Exception:
+            is_private = False
+        try:
+            components = list(event.get_messages() or [])
+        except Exception:
+            components = []
+        record = Record(
+            message_id=message_id,
+            sender=str(event.get_sender_name() or event.get_sender_id() or "unknown"),
+            user_id=str(event.get_sender_id() or ""),
+            text=text,
+            components=components,
+            is_private=is_private,
+            mentions_bot=mentions_bot,
+            reply_to_bot=reply_to_bot,
+            reply_to_other=reply_to_other,
+            reply_sender=reply_sender,
+        )
+        state = self._session(event)
+        state.message_index += 1
+        state.history.append(record)
+        state.pending.append(record)
+        if message_id:
+            state.seen_ids.append(message_id)
+        return record
+
+    def _record_self(self, event: AstrMessageEvent) -> None:
+        text = str(event.message_str or "").strip()
+        if not text:
+            return
+        state = self._session(event)
+        state.history.append(
+            Record(
+                message_id=str(getattr(event.message_obj, "message_id", "") or ""),
+                sender=str(self._cfg("bot_display_name", "assistant")),
+                user_id=str(event.get_self_id() or ""),
+                text=text,
+                is_bot=True,
+            )
+        )
+
+    def _infer_target(
+        self, record: Record, history: Deque[Record]
+    ) -> Tuple[str, str]:
+        # 私聊里对话对象天然是 Bot，不需要靠 @ 或称呼判断。
+        if record.is_private:
+            return "bot", "private_chat"
+        if record.reply_to_bot:
+            return "bot", "reply_to_bot"
+        if record.mentions_bot:
+            return "bot", "mentions_bot"
+        if record.reply_to_other:
+            return record.reply_sender or "other", "reply_to_other"
+        if any(word in record.text for word in ("你们", "大家", "各位", "群友")):
+            return "group", "group_plural"
+        role = self._mention_role(record.text)
+        if role == "vocative":
+            return "bot", "vocative"
+        if role == "third_person":
+            return "other", "third_person"
+        previous = None
+        for item in reversed(history):
+            if item.message_id != record.message_id:
+                previous = item
+                break
+        if previous and previous.is_bot and re.search(
+            r"(你|您|那你|刚才|上面|这个怎么|你觉得)", record.text
+        ):
+            return "bot", "recent_bot_reference"
+        if previous and not previous.is_bot and re.search(r"(你|您)", record.text):
+            return previous.sender, "recent_human_reference"
+        return "unknown", "unknown"
+
+    def _target_text(self, record: Record, history: Deque[Record], target: str) -> str:
+        previous = None
+        for item in reversed(history):
+            if item.message_id != record.message_id:
+                previous = item
+                break
+        # 目标判断同样只看当前消息；历史里的 @assistant 不能影响当前消息。
+        return "\n".join(
+            [
+                f"[人格] {self._cfg('bot_display_name', 'assistant')}",
+                f"[说话人] {record.sender}",
+                f"[目标对象] {target}",
+                "[当前消息]",
+                f"{record.sender}: {record.text}",
+            ]
+        )
+
+    def _intent(
+        self, record: Record, history: Deque[Record]
+    ) -> Tuple[bool, str, Dict[str, Tuple[float, str]], float]:
+        direct = record.mentions_bot or record.reply_to_bot or self._mention_role(
+            record.text
+        ) == "vocative"
+        # 关键：第一层只看当前消息。历史里只要有人提过 Bot，不能反复激活。
+        text = f"[当前消息]\n{record.sender}: {record.text}"
+        try:
+            scores = self.bge.score_labels(text, self.intent_labels)
+            ranked = sorted(scores.items(), key=lambda item: item[1][0], reverse=True)
+            best_label, (best_score, _) = ranked[0]
+            second_score = ranked[1][1][0]
+            margin = best_score - second_score
+        except Exception as exc:
+            logger.warning("[pulse-gate] BGE 意图失败: %s", exc)
+            return (direct, "BGE 不可用，仅显式对话放行", {}, 0.0)
+
+        min_score = float(self._cfg("intent_min_score", 0.45))
+        min_margin = float(self._cfg("intent_min_margin", 0.05))
+        if direct:
+            return True, "显式 @ / 回复 / 当面称呼，直接放行", scores, margin
+        if best_score < min_score:
+            return False, f"{best_label} 分数 {best_score:.4f} < {min_score:.2f}", scores, margin
+        if margin < min_margin:
+            return False, f"分差 {margin:.4f} < {min_margin:.2f}", scores, margin
+        return best_label == "REPLY", f"{best_label} 分数 {best_score:.4f}", scores, margin
+
+    def _target(
+        self, record: Record, history: Deque[Record]
+    ) -> Tuple[bool, str, str, Dict[str, Tuple[float, str]], float]:
+        target, kind = self._infer_target(record, history)
+        if kind in (
+            "bot",
+            "private_chat",
+            "mentions_bot",
+            "reply_to_bot",
+            "vocative",
+            "recent_bot_reference",
+        ):
+            return True, target, "目标显式指向 Bot", {}, 0.0
+        if kind in ("other", "reply_to_other", "third_person", "recent_human_reference"):
+            return False, target, "目标显式指向其他群友", {}, 0.0
+        if kind == "group":
+            return False, target, "群内泛问，不默认算作对 Bot 说", {}, 0.0
+
+        try:
+            scores = self.bge.score_labels(
+                self._target_text(record, history, target), self.target_labels
+            )
+        except Exception as exc:
+            logger.warning("[pulse-gate] BGE 目标失败: %s", exc)
+            return False, target, "BGE 不可用且目标不明确", {}, 0.0
+
+        # 目标不明确时默认忽略；避免“上下文提过一次 Bot，之后每条都激活”。
+        if not bool(self._cfg("allow_ambiguous_target", False)):
+            to_bot, _ = scores["TO_BOT"]
+            not_to_bot, _ = scores["NOT_TO_BOT"]
+            return (
+                False,
+                target,
+                f"目标不明确，按人格规则忽略（BGE {to_bot:.4f}/{not_to_bot:.4f}）",
+                scores,
+                to_bot - not_to_bot,
+            )
+        to_bot, _ = scores["TO_BOT"]
+        not_to_bot, _ = scores["NOT_TO_BOT"]
+        margin = to_bot - not_to_bot
+        min_score = float(self._cfg("target_min_score", 0.55))
+        min_margin = float(self._cfg("target_min_margin", 0.03))
+        if to_bot >= min_score and margin >= min_margin:
+            return True, target, f"TO_BOT {to_bot:.4f} margin {margin:+.4f}", scores, margin
+        return False, target, f"NOT_TO_BOT {not_to_bot:.4f} margin {margin:+.4f}", scores, margin
+
+    def _gate(self, state: SessionState, record: Record, direct: bool) -> Tuple[bool, str]:
+        messages = int(self._cfg("cooldown_messages", 3))
+        seconds = float(self._cfg("cooldown_seconds", 0))
+        window = float(self._cfg("budget_window_seconds", 600))
+        maximum = int(self._cfg("max_replies", 6))
+        now = time.time()
+
+        cutoff = now - window
+        state.reply_times = [stamp for stamp in state.reply_times if stamp >= cutoff]
+        if maximum > 0 and len(state.reply_times) >= maximum:
+            return False, f"群回复预算 {maximum} 次 / {window:.0f}s 已用完"
+
+        if state.last_reply_index is not None:
+            gap = state.message_index - state.last_reply_index
+            if gap <= messages and not direct:
+                return False, f"消息冷却中：距上次回复 {gap} 条"
+        if seconds > 0 and state.last_reply_at > 0:
+            elapsed = now - state.last_reply_at
+            if elapsed < seconds:
+                return False, f"时间冷却中：距上次回复 {elapsed:.1f}s"
+
+        state.last_reply_index = state.message_index
+        state.last_reply_at = now
+        if maximum > 0:
+            state.reply_times.append(now)
+        return True, "通过"
+
+    def _direct_bypass_enabled(self) -> bool:
+        return bool(self._cfg("bypass_direct_address", True))
+
+    def _heartbeat_delay(self) -> float:
+        try:
+            low = float(self._cfg("heartbeat_min_sec", 3.0))
+        except (TypeError, ValueError):
+            low = 3.0
+        try:
+            high = float(self._cfg("heartbeat_max_sec", 8.0))
+        except (TypeError, ValueError):
+            high = 8.0
+        low, high = max(0.0, low), max(0.0, high)
+        if high < low:
+            low, high = high, low
+        if high <= 0:
+            return 0.0
+        return random.uniform(low, high)
+
+    def _rewrite_event(
+        self,
+        event: AstrMessageEvent,
+        merged: str,
+        direct: bool,
+        extra_components: Optional[List[Any]] = None,
+    ) -> None:
+        """把最新 event 改写成合并后的、可重新进入 Pipeline 的事件。"""
+        try:
+            event.message_str = merged
+            message_obj = getattr(event, "message_obj", None)
+            if message_obj is not None:
+                try:
+                    message_obj.message_str = merged
+                except Exception:
+                    pass
+                try:
+                    media = [
+                        item
+                        for item in (extra_components or [])
+                        if not isinstance(item, Plain)
+                    ]
+                    # 保留 Image / At / Reply 等非文本组件，让图片描述、
+                    # 表情包识别、引用链等后续插件仍然能看到原图/原消息。
+                    message_obj.message = [Plain(merged)] + media
+                except Exception:
+                    logger.warning("[pulse-gate] 替换 message_obj.message 失败")
+
+            # 清除 stop_event 留下的状态。
+            event.continue_event()
+            event.is_wake = True
+            event.is_at_or_wake_command = True
+            event.call_llm = False
+            event._has_send_oper = False  # type: ignore[attr-defined]
+
+            # 防止本插件再次拦截合并后的事件。
+            event.set_extra("_heartbeat_merge_requeued", True)
+            event.set_extra("_heartbeat_direct_bot", direct)
+            setattr(event, "_heartbeat_merge_requeued", True)
+        except Exception:
+            logger.warning("[pulse-gate] 重写合并事件失败", exc_info=True)
+
+    async def _requeue_event(self, event: AstrMessageEvent) -> None:
+        """重新投递到 AstrBot 事件队列。"""
+        queue = None
+        try:
+            getter = getattr(self.context, "get_event_queue", None)
+            if callable(getter):
+                queue = getter()
+        except Exception:
+            queue = None
+        if queue is None:
+            event_bus = getattr(self.context, "event_bus", None)
+            queue = getattr(event_bus, "event_queue", None)
+        if queue is None:
+            raise RuntimeError("找不到 AstrBot event_queue，无法重新投递")
+        await queue.put(event)
+
+    def _evaluate_merged(
+        self,
+        state: SessionState,
+        records: List[Record],
+        merged: str,
+        direct: bool,
+    ) -> Tuple[bool, str]:
+        """对合并后的文本做一次 BGE 两层判断。"""
+        if direct and self._direct_bypass_enabled():
+            return True, "直接 @ / 引用回复 Bot，绕过 BGE"
+
+        latest = records[-1]
+        synthetic = Record(
+            message_id=latest.message_id,
+            sender=latest.sender,
+            user_id=latest.user_id,
+            text=merged,
+            is_private=latest.is_private,
+            mentions_bot=direct,
+            reply_to_bot=direct,
+        )
+
+        intent_ok, intent_reason, _, _ = self._intent(synthetic, state.history)
+        if not intent_ok:
+            return False, f"intent: {intent_reason}"
+
+        target_ok, target, target_reason, _, _ = self._target(
+            synthetic, state.history
+        )
+        if not target_ok:
+            return False, f"target: {target} | {target_reason}"
+
+        gate_ok, gate_reason = self._gate(state, synthetic, direct)
+        if not gate_ok:
+            return False, f"gate: {gate_reason}"
+
+        return True, f"intent/target/gate 通过 | target={target}"
+
+    def _perceive_now(
+        self,
+        event: AstrMessageEvent,
+        state: SessionState,
+        record: Record,
+        direct: bool,
+    ) -> None:
+        """perception 模式：不延迟，立即做一次 BGE 判断。"""
+        allow, reason = self._evaluate_merged(state, [record], record.text, direct)
+        state.pending.clear()
+        if allow:
+            if bool(self._cfg("enforce", False)):
+                event.is_wake = True
+                event.is_at_or_wake_command = True
+            if bool(self._cfg("debug", False)):
+                logger.info("[pulse-gate] PERCEPTION REPLY | %s | %s", record.text, reason)
+        else:
+            if bool(self._cfg("enforce", False)):
+                event.stop_event()
+            logger.info("[pulse-gate] PERCEPTION IGNORE | %s | %s", record.text, reason)
+
+    async def _heartbeat_wake(
+        self,
+        umo: str,
+        state: SessionState,
+        generation: int,
+        delay: float,
+    ) -> None:
+        """等待随机心跳时间，合并消息并决定是否重新唤醒 LLM。"""
+        try:
+            await asyncio.sleep(delay)
+        except asyncio.CancelledError:
+            return
+
+        event = None
+        records: List[Record] = []
+        direct = False
+        merged = ""
+        mode = "both"
+        try:
+            async with state.lock:
+                if state.merge_generation != generation:
+                    return
+                if not state.pending or state.latest_event is None:
+                    return
+                event = state.latest_event
+                records = list(state.pending)
+                direct = state.merge_direct
+                mode = state.merge_mode
+                state.pending.clear()
+                state.latest_event = None
+                state.merge_timer = None
+                state.merge_direct = False
+
+            separator = str(self._cfg("merge_separator", "\n"))
+            merged = separator.join(
+                f"{item.sender}: {item.text}" for item in records
+            ).strip()
+            if not merged or event is None:
+                return
+
+            if mode == "heartbeat":
+                allow, reason = True, "heartbeat 模式，不做 BGE 判断"
+            else:
+                allow, reason = self._evaluate_merged(state, records, merged, direct)
+            if not allow and bool(self._cfg("enforce", False)):
+                logger.info(
+                    "[pulse-gate] HEARTBEAT IGNORE | %s | %s", merged, reason
+                )
+                return
+
+            extra_components: List[Any] = []
+            for item in records:
+                for component in item.components:
+                    if not isinstance(component, Plain):
+                        extra_components.append(component)
+            self._rewrite_event(event, merged, direct, extra_components)
+            await self._requeue_event(event)
+            logger.info(
+                "[pulse-gate] HEARTBEAT REPLY | %d 条消息 | %s | %s",
+                len(records),
+                reason,
+                merged[:120].replace("\n", " / "),
+            )
+        except asyncio.CancelledError:
+            return
+        except Exception:
+            logger.exception("[pulse-gate] 心跳合并失败 | umo=%s", umo)
+
+    # 放在最后执行：先让命令/功能插件处理，只有没人处理的消息才进入心跳+BGE。
+    @filter.event_message_type(filter.EventMessageType.ALL, priority=-100)
+    async def on_message(self, event: AstrMessageEvent):
+        if not bool(self._cfg("enabled", True)):
+            return
+
+        # 指定平台（默认 webchat）完全交给 AstrBot 默认逻辑。
+        if self._ignored_platform(event):
+            return
+
+        # 其他插件已经处理过（命令、吃什么、复读等），立即放行。
+        if self._already_handled(event):
+            return
+
+        # 合并后的重投递事件：直接放行，避免再次拦截。
+        try:
+            if getattr(event, "_heartbeat_merge_requeued", False) or event.get_extra(
+                "_heartbeat_merge_requeued", False
+            ):
+                return
+        except Exception:
+            pass
+
+        try:
+            if event.is_stopped():
+                return
+        except Exception:
+            pass
+
+        self_id = str(event.get_self_id() or "")
+        sender_id = str(event.get_sender_id() or "")
+        if self_id and sender_id == self_id:
+            self._record_self(event)
+            return
+
+        text, mentions_bot, reply_to_bot, reply_to_other, reply_sender = self._extract(event)
+        if not text:
+            return
+
+        if bool(self._cfg("ignore_commands", True)) and text.startswith(("/", "!")):
+            return
+
+        if not self._managed(event):
+            return
+
+        mode = self._mode(event)
+        if mode == "off":
+            return
+
+        state = self._session(event)
+        message_id = str(getattr(event.message_obj, "message_id", "") or "")
+        if message_id and message_id in state.seen_ids:
+            event.stop_event()
+            return
+
+        record = self._record_user(
+            event, text, mentions_bot, reply_to_bot, reply_to_other, reply_sender
+        )
+        direct = (
+            mentions_bot
+            or reply_to_bot
+            or self._mention_role(text) == "vocative"
+        )
+        state.latest_event = event
+        state.merge_direct = state.merge_direct or direct
+
+        if mode == "perception":
+            self._perceive_now(event, state, record, direct)
+            return
+
+        state.merge_mode = mode
+
+        try:
+            max_messages = int(self._cfg("max_buffer_messages", 20))
+        except (TypeError, ValueError):
+            max_messages = 20
+        if max_messages > 0 and len(state.pending) > max_messages:
+            state.pending = state.pending[-max_messages:]
+
+        if state.merge_timer and not state.merge_timer.done():
+            state.merge_timer.cancel()
+
+        state.merge_generation += 1
+        generation = state.merge_generation
+        delay = self._heartbeat_delay()
+        state.merge_timer = asyncio.create_task(
+            self._heartbeat_wake(event.unified_msg_origin, state, generation, delay)
+        )
+
+        # 立即拦截，防止默认 LLM 秒回。
+        event.stop_event()
+        if bool(self._cfg("debug", False)):
+            logger.info(
+                "[pulse-gate] HEARTBEAT BUFFER | delay=%.2fs | buffer=%d | %s",
+                delay,
+                len(state.pending),
+                text,
+            )
+
+    @filter.command("pulse", alias={"心跳感知", "nodebot"})
+    async def nodebot_status(self, event: AstrMessageEvent):
+        yield event.plain_result(
+            "pulse gate\n"
+            f"enabled={self._cfg('enabled', True)} enforce={self._cfg('enforce', False)}\n"
+            f"bge={self.bge.endpoint}\n"
+            f"policy={self._cfg('policy_path', 'policy.json')}\n"
+            f"sessions={len(self.sessions)}"
+        )

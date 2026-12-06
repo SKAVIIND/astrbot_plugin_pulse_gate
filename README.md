@@ -1,0 +1,138 @@
+# 心跳感知（Pulse Gate）
+
+`Pulse Gate` = 心跳（pulse）+ 闸门（gate）。
+
+它只负责两件事：判断这条消息该不该接，以及接的时候先停顿多久。
+
+它只负责判断：
+
+- 这条消息要不要回复（REPLY / IGNORE）
+- 当前是不是在对 Bot 说（目标对象）
+- 消息积累过程中要不要冷却/限流
+
+回复生成、人格、模型 Provider、平台适配全部继续使用 AstrBot 自己的能力。
+
+## 工作方式
+
+```text
+AstrBot 收到消息
+  → 加入本会话合并 buffer
+  → 随机 3-8 秒心跳
+  → 新消息取消旧倒计时并重新计时
+  → 倒计时结束，合并文本
+  → BGE 两层判断
+      ├─ IGNORE → 不重新入队，保持 stop
+      └─ REPLY  → 重写 event 并重新入队一次
+                  → AstrBot 正常走 persona + LLM + NapCat 回复
+```
+
+所以只要 AstrBot 的平台适配器（如 aiocqhttp）已经接入，不需要额外配置。
+
+## 和其他插件的关系
+
+本插件最后执行（`priority=-100`），先让命令和功能插件处理消息：
+
+- 命令插件（`/吃什么` 等）
+- 关键词/氛围插件（吃什么、复读、点歌等）
+- 任何已经 `stop_event()`、已经 `event.send()`、已经设置 `call_llm=True`
+  或已经发起自己的 LLM 请求的插件
+
+只有“没有任何插件处理”的普通消息才会进入心跳合并和 BGE 判断，因此
+不会再把需要立即响应的功能延迟 3-8 秒。
+
+## 配置
+
+AstrBot WebUI → 插件 → 心跳感知。
+
+关键配置：
+
+- `enforce`：是否真的阻止 IGNORE 消息。建议先关闭观察，确认后再打开。
+- `group_whitelist`：只管理指定群，留空为所有群。
+- `ignore_platforms`：不接管的平台，默认 `webchat`（AstrBot WebUI 内置聊天），这些平台完全交给 AstrBot 默认逻辑。
+- `group_mode`：群聊模式 `both / heartbeat / perception / off`。
+- `private_mode`：私聊模式 `both / heartbeat / perception / off`，默认 `heartbeat`。
+- `bge_endpoint`：BGE embedding 服务地址，按实际部署填写。
+- `policy_path`：判断策略 JSON，默认 `policy.json`。
+- `heartbeat_min_sec` / `heartbeat_max_sec`：随机心跳延迟，默认 3-8 秒。
+- `merge_separator`：合并消息分隔符。
+- `max_buffer_messages`：单次最多合并消息数。
+- `cooldown_messages` / `cooldown_seconds`：回复后的冷却。
+- `budget_window_seconds` / `max_replies`：每群回复预算。
+- `bot_names`：Bot 的别名，用于 @、当面称呼、第三人称提及识别。
+- `allow_ambiguous_target`：默认关闭。目标不明确时直接忽略，避免“历史里提过一次 Bot，之后每条都激活”。
+- `bypass_direct_address`：默认开启。直接 `@bot`、引用回复 Bot 绕过 BGE、冷却和预算，但仍然参与心跳合并。
+
+## 关于上下文重复激活
+
+现在感知判断和心跳合并都在这个插件内：
+
+```text
+收到消息
+  → 加入合并 buffer
+  → 随机 3-8 秒倒计时
+  → 新消息取消旧倒计时并重新计时
+  → 倒计时结束，合并成一段文本
+  → 做一次 BGE 两层判断
+      ├─ IGNORE → 不回复
+      └─ REPLY  → 重写 event 并重新入队一次
+```
+
+第一层意图判断只看**当前消息/合并后的当前消息**，不把历史整段拼给 BGE。
+
+第二层目标判断：
+- 显式 @ / 引用回复 / 当面称呼 / 近期 Bot 发言回指 → 放行
+- 群内泛问 / 第三人称提及 / 目标不明确 → 默认忽略
+- 只有开启 `allow_ambiguous_target` 时，目标不明确才交给 BGE 决定
+
+这样上下文里曾经出现过 `@bot`，不会导致后面的普通消息反复激活。
+
+## 群聊 / 私聊模式
+
+两个能力可以在不同场景自由组合：
+
+| 模式 | 心跳延迟合并 | BGE 意图/目标判断 |
+|---|---|---|
+| `both` | ✅ | ✅ |
+| `heartbeat` | ✅ | ❌ |
+| `perception` | ❌ | ✅ |
+| `off` | ❌ | ❌ |
+
+默认：
+
+```text
+群聊 group_mode = both
+私聊 private_mode = heartbeat
+```
+
+私聊里对话对象天然是 Bot，所以不会因为没有 @ 被目标层忽略。
+
+如果想让私聊也做 BGE 意图判断，把 `private_mode` 改成 `both`；如果私聊要完全交给 AstrBot 默认逻辑，改成 `off`。
+
+## 和其他发言判断插件
+
+如果同时安装了其他“要不要回复”的判断插件，建议只让其中一个处于强制模式，否则可能互相干扰。
+
+推荐先用 `enforce=false` 观察日志，确认判断结果后再打开。
+
+## 命令
+
+```text
+/pulse
+/心跳感知
+/nodebot   # 兼容旧命令
+```
+
+查看插件状态、BGE 地址、策略文件和会话数。
+
+## 策略文件
+
+`policy.json` 由教师模型生成，包含：
+
+- intent.reply_templates
+- intent.ignore_templates
+- target.to_bot_templates
+- target.not_to_bot_templates
+- third_person_markers
+- direct_address_markers
+
+替换人格时，生成新的 policy 后覆盖这个文件，重启插件/ AstrBot。
