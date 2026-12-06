@@ -1,2 +1,5 @@
 __pycache__/
 *.pyc
+training/*.jsonl
+training/data/
+training/*.log

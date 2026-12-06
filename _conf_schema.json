@@ -20,14 +20,24 @@
     "type": "string",
     "description": "群聊工作模式",
     "default": "both",
-    "options": ["both", "heartbeat", "perception", "off"],
+    "options": [
+      "both",
+      "heartbeat",
+      "perception",
+      "off"
+    ],
     "hint": "both=心跳+BGE；heartbeat=只延迟合并；perception=只做BGE判断不延迟；off=不接管群聊。"
   },
   "private_mode": {
     "type": "string",
     "description": "私聊工作模式",
     "default": "heartbeat",
-    "options": ["both", "heartbeat", "perception", "off"],
+    "options": [
+      "both",
+      "heartbeat",
+      "perception",
+      "off"
+    ],
     "hint": "私聊默认只做心跳合并；私聊目标天然是 Bot，不会因为没 @ 被忽略。"
   },
   "manage_private": {
@@ -167,5 +177,33 @@
     "type": "int",
     "description": "每群预算内最多回复次数",
     "default": 6
+  },
+  "use_model": {
+    "type": "bool",
+    "description": "启用意念模型",
+    "default": true,
+    "hint": "使用训练好的意图/目标模型替代模板相似度判断。"
+  },
+  "shadow_mode": {
+    "type": "bool",
+    "description": "影子模式",
+    "default": true,
+    "hint": "只记录模型概率，不实际拦截；观察一段时间后再关闭。"
+  },
+  "model_path": {
+    "type": "string",
+    "description": "模型路径",
+    "default": "training/model.json"
+  },
+  "reply_threshold": {
+    "type": "float",
+    "description": "接话概率阈值",
+    "default": 0.5,
+    "hint": "模型输出 0-1，越高越少接话。"
+  },
+  "target_threshold": {
+    "type": "float",
+    "description": "目标为 Bot 的概率阈值",
+    "default": 0.4
   }
 }

@@ -30,6 +30,8 @@ from astrbot.api.event import AstrMessageEvent, filter
 from astrbot.api.message_components import At, Image, Plain, Reply
 from astrbot.api.star import Context, Star
 
+from .pulse_model import PulseModel
+
 
 DEFAULT_POLICY: Dict[str, Any] = {
     "intent": {
@@ -199,6 +201,7 @@ class PerceptionRouterPlugin(Star):
         )
         self.sessions: Dict[str, SessionState] = {}
         self.bge_ready = False
+        self.model: Optional[PulseModel] = None
 
     async def initialize(self):
         try:
@@ -217,6 +220,38 @@ class PerceptionRouterPlugin(Star):
             )
         except Exception as exc:
             logger.warning("[pulse-gate] BGE 预热失败，将按需重试: %s", exc)
+        self._load_model()
+
+    def _load_model(self) -> None:
+        if not self._cfg_bool("use_model", True):
+            logger.info("[pulse-gate] 模型已关闭（use_model=false）")
+            return
+        path_value = str(self._cfg("model_path", "training/model.json") or "training/model.json")
+        path = Path(path_value)
+        if not path.is_absolute():
+            path = Path(__file__).resolve().parent / path
+        self.model = PulseModel.load(path)
+        if self.model is None:
+            logger.warning("[pulse-gate] 模型加载失败或不存在: %s", path)
+        else:
+            logger.info(
+                "[pulse-gate] 模型已加载: %s | shadow=%s | reply_threshold=%.2f",
+                path.name,
+                self._cfg_bool("shadow_mode", True),
+                self._cfg_float("reply_threshold", 0.5),
+            )
+
+    def _cfg_bool(self, key: str, default: bool) -> bool:
+        value = self._cfg(key, default)
+        if isinstance(value, str):
+            return value.strip().lower() in ("1", "true", "yes", "on", "是", "开")
+        return bool(value)
+
+    def _cfg_float(self, key: str, default: float) -> float:
+        try:
+            return float(self._cfg(key, default))
+        except (TypeError, ValueError):
+            return default
 
     def _cfg(self, key: str, default: Any = None) -> Any:
         try:
@@ -723,6 +758,41 @@ class PerceptionRouterPlugin(Star):
             mentions_other=any(item.mentions_other for item in records),
             reply_to_bot=direct,
         )
+
+        if self.model is not None and self._cfg_bool("use_model", True):
+            try:
+                embedding = (await self.bge.embed_async([merged]))[0]
+                prediction = self.model.predict(embedding, merged)
+                bot_prob = prediction.target_probs.get("BOT", 0.0)
+                logger.info(
+                    "[pulse-gate] MODEL | %s | reply=%.3f target=%s BOT=%.3f",
+                    merged[:80].replace("\n", " / "),
+                    prediction.reply_prob,
+                    prediction.target_class,
+                    bot_prob,
+                )
+                if not self._cfg_bool("shadow_mode", True):
+                    reply_threshold = self._cfg_float("reply_threshold", 0.5)
+                    target_threshold = self._cfg_float("target_threshold", 0.4)
+                    if prediction.reply_prob < reply_threshold:
+                        return False, (
+                            f"model reply {prediction.reply_prob:.3f} "
+                            f"< {reply_threshold:.2f}"
+                        )
+                    if bot_prob < target_threshold:
+                        return False, (
+                            f"model target {prediction.target_class} "
+                            f"BOT={bot_prob:.3f} < {target_threshold:.2f}"
+                        )
+                    gate_ok, gate_reason = self._gate(state, synthetic, direct)
+                    if not gate_ok:
+                        return False, f"gate: {gate_reason}"
+                    return True, (
+                        f"model reply={prediction.reply_prob:.3f} "
+                        f"target=BOT({bot_prob:.3f})"
+                    )
+            except Exception as exc:
+                logger.warning("[pulse-gate] 模型判断失败，回退 BGE: %s", exc)
 
         intent_ok, intent_reason, _, _ = await self._intent(synthetic, state.history)
         if not intent_ok:
