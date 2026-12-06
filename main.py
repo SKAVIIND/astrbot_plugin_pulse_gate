@@ -30,7 +30,7 @@ from astrbot.api.event import AstrMessageEvent, filter
 from astrbot.api.message_components import At, Image, Plain, Reply
 from astrbot.api.star import Context, Star
 
-from .pulse_model import PulseModel
+from .pulse_model import PulseModel, normalize_bot_mentions
 
 
 DEFAULT_POLICY: Dict[str, Any] = {
@@ -252,6 +252,22 @@ class PerceptionRouterPlugin(Star):
             return float(self._cfg(key, default))
         except (TypeError, ValueError):
             return default
+
+    def _normalize_for_model(self, text: str) -> str:
+        names = list(self.bot_names) + [str(self._cfg("bot_display_name", "assistant"))]
+        return normalize_bot_mentions(text, names)
+
+    @staticmethod
+    def _model_context(state: SessionState, latest: Record) -> Dict[str, Any]:
+        history = [item for item in state.history if item.message_id != latest.message_id]
+        previous = history[-1] if history else None
+        prev_text = previous.text if previous else ""
+        recent_bot = any(item.is_bot for item in history[-5:])
+        return {
+            "prev_is_bot": bool(previous and previous.is_bot),
+            "prev_has_you": bool(previous and ("你" in prev_text or "您" in prev_text)),
+            "recent_bot_speaks": recent_bot,
+        }
 
     def _cfg(self, key: str, default: Any = None) -> Any:
         try:
@@ -761,8 +777,10 @@ class PerceptionRouterPlugin(Star):
 
         if self.model is not None and self._cfg_bool("use_model", True):
             try:
-                embedding = (await self.bge.embed_async([merged]))[0]
-                prediction = self.model.predict(embedding, merged)
+                model_text = self._normalize_for_model(merged)
+                context = self._model_context(state, latest)
+                embedding = (await self.bge.embed_async([model_text]))[0]
+                prediction = self.model.predict(embedding, model_text, context)
                 bot_prob = prediction.target_probs.get("BOT", 0.0)
                 logger.info(
                     "[pulse-gate] MODEL | %s | reply=%.3f target=%s BOT=%.3f",

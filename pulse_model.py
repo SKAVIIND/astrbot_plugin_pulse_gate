@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+BOT_TAG = "{BOT}"
+
 FEATURE_NAMES = [
     "len_norm",
     "has_question",
@@ -19,10 +21,23 @@ FEATURE_NAMES = [
     "digit_ratio",
     "punct_ratio",
     "is_short",
+    "prev_is_bot",
+    "prev_has_you",
+    "recent_bot_speaks",
+    "has_bot_tag",
 ]
 
 
-def extract_text_features(text: str) -> List[float]:
+def normalize_bot_mentions(text: str, names: List[str]) -> str:
+    """把配置里的 Bot 昵称统一替换成 {BOT}，便于通用训练和推理。"""
+    text = str(text or "")
+    aliases = sorted({str(name).strip().lstrip("@") for name in names if str(name).strip()}, key=len, reverse=True)
+    for alias in aliases:
+        text = text.replace("@" + alias, BOT_TAG).replace(alias, BOT_TAG)
+    return text
+
+
+def extract_text_features(text: str, context: Dict[str, Any] | None = None) -> List[float]:
     text = str(text or "")
     n = max(1, len(text))
     counts: Dict[str, int] = {}
@@ -32,6 +47,7 @@ def extract_text_features(text: str) -> List[float]:
     punct = sum(1 for ch in text if not ch.isalnum() and not ch.isspace())
     digits = sum(1 for ch in text if ch.isdigit())
     emoji = any(ord(ch) > 0x1F000 for ch in text)
+    context = context or {}
     return [
         min(n, 200) / 200.0,
         1.0 if ("?" in text or "？" in text) else 0.0,
@@ -46,6 +62,10 @@ def extract_text_features(text: str) -> List[float]:
         digits / n,
         punct / n,
         1.0 if n <= 4 else 0.0,
+        1.0 if context.get("prev_is_bot") else 0.0,
+        1.0 if context.get("prev_has_you") else 0.0,
+        1.0 if context.get("recent_bot_speaks") else 0.0,
+        1.0 if BOT_TAG in text else 0.0,
     ]
 
 
@@ -94,8 +114,10 @@ class PulseModel:
         z = math.exp(value)
         return z / (1.0 + z)
 
-    def _features(self, embedding: List[float], text: str) -> List[float]:
-        raw = list(embedding[: self.embedding_dim]) + extract_text_features(text)
+    def _features(
+        self, embedding: List[float], text: str, context: Dict[str, Any] | None = None
+    ) -> List[float]:
+        raw = list(embedding[: self.embedding_dim]) + extract_text_features(text, context)
         if len(self.mean) != len(raw):
             raise ValueError("feature dimension mismatch")
         out = []
@@ -103,8 +125,10 @@ class PulseModel:
             out.append((value - mean) / (std if std > 1e-6 else 1.0))
         return out
 
-    def predict(self, embedding: List[float], text: str) -> PulsePrediction:
-        x = self._features(embedding, text)
+    def predict(
+        self, embedding: List[float], text: str, context: Dict[str, Any] | None = None
+    ) -> PulsePrediction:
+        x = self._features(embedding, text, context)
         intent_z = self.intent_intercept + sum(c * v for c, v in zip(self.intent_coef, x))
         reply_prob = self._sigmoid(intent_z)
 

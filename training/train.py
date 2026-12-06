@@ -16,7 +16,7 @@ import numpy as np
 
 PLUGIN_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PLUGIN_DIR))
-from pulse_model import FEATURE_NAMES, extract_text_features  # noqa: E402
+from pulse_model import FEATURE_NAMES, extract_text_features, normalize_bot_mentions  # noqa: E402
 
 import os
 BGE_URL = os.getenv('BGE_URL', 'http://127.0.0.1:8000/v1/embeddings')
@@ -101,14 +101,57 @@ def auc(y: np.ndarray, score: np.ndarray) -> float:
     return float((ranks[y == 1].sum() - len(pos) * (len(pos) + 1) / 2) / (len(pos) * len(neg)))
 
 
+def load_bot_names() -> list[str]:
+    import os
+    raw = os.getenv("BOT_NAMES", "")
+    if raw:
+        return [item.strip() for item in raw.split(",") if item.strip()]
+    path = Path("/AstrBot/data/config/astrbot_plugin_pulse_gate_config.json")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+        names = [item.strip() for item in str(data.get("bot_names") or "").split(",") if item.strip()]
+        if data.get("bot_display_name"):
+            names.append(str(data["bot_display_name"]))
+        return names or ["assistant"]
+    except Exception:
+        return ["assistant"]
+
+
 def main() -> None:
-    data_path = Path(sys.argv[1] if len(sys.argv) > 1 else "/tmp/traces_labeled.jsonl")
-    out_path = Path(sys.argv[2] if len(sys.argv) > 2 else PLUGIN_DIR / "training" / "model.json")
-    rows = [json.loads(line) for line in data_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    if len(sys.argv) < 2:
+        raise SystemExit("usage: train.py data1.jsonl [data2.jsonl ...] output.json")
+    data_paths = [Path(value) for value in sys.argv[1:-1]]
+    out_path = Path(sys.argv[-1])
+    rows = []
+    for data_path in data_paths:
+        rows.extend(
+            json.loads(line)
+            for line in data_path.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        )
+    bot_names = load_bot_names()
+    for row in rows:
+        row["text"] = normalize_bot_mentions(row.get("text", ""), bot_names)
+        row.setdefault("prev_is_bot", False)
+        row.setdefault("prev_has_you", False)
+        row.setdefault("recent_bot_speaks", False)
     rows.sort(key=lambda row: int(row.get("ts") or 0))
     texts = [row["text"] for row in rows]
     embeddings = embed(texts)
-    hand = np.asarray([extract_text_features(text) for text in texts], dtype=np.float64)
+    hand = np.asarray(
+        [
+            extract_text_features(
+                row["text"],
+                {
+                    "prev_is_bot": row.get("prev_is_bot"),
+                    "prev_has_you": row.get("prev_has_you"),
+                    "recent_bot_speaks": row.get("recent_bot_speaks"),
+                },
+            )
+            for row in rows
+        ],
+        dtype=np.float64,
+    )
     x_raw = np.hstack([embeddings, hand])
 
     split = max(1, int(len(rows) * 0.8))
@@ -121,15 +164,19 @@ def main() -> None:
     x_train = (x_train - mean) / std
     x_val = (x_val - mean) / std
 
-    y_train = np.asarray([float(row.get("teacher_p", row.get("label_reply", 0))) for row in rows_train])
-    y_val = np.asarray([float(row.get("teacher_p", row.get("label_reply", 0))) for row in rows_val])
+    y_train = np.asarray([
+        float(row.get("teacher_p", row.get("reply", row.get("label_reply", 0))))
+        for row in rows_train
+    ])
+    y_val = np.asarray([
+        float(row.get("teacher_p", row.get("reply", row.get("label_reply", 0))))
+        for row in rows_val
+    ])
     y_train_bin = (y_train >= 0.5).astype(int)
     y_val_bin = (y_val >= 0.5).astype(int)
-    pos = max(1, int(y_train_bin.sum()))
-    neg = max(1, int(len(y_train_bin) - y_train_bin.sum()))
-    weights = np.where(y_train >= 0.5, min(6.0, neg / pos), 1.0)
+    weights = np.where(y_train >= 0.5, 2.0, 1.0)
 
-    coef, intercept = train_logreg(x_train, y_train, weights)
+    coef, intercept = train_logreg(x_train, y_train, weights, l2=1e-2)
     val_score = sigmoid(x_val @ coef + intercept)
     print("intent AUC", round(auc(y_val_bin, val_score), 4), "val positives", int(y_val_bin.sum()))
     print("prob MAE", round(float(np.abs(val_score - y_val).mean()), 4))
@@ -140,8 +187,14 @@ def main() -> None:
         print(f"precision@{int(ratio*100)}%", round(precision, 3), "picked", k)
 
     target_map = {"BOT": 0, "OTHER": 1, "GROUP": 2}
-    t_train = np.asarray([target_map.get(row.get("teacher_target", row.get("label_target")), 2) for row in rows_train])
-    t_val = np.asarray([target_map.get(row.get("teacher_target", row.get("label_target")), 2) for row in rows_val])
+    t_train = np.asarray([
+        target_map.get(row.get("teacher_target", row.get("target", row.get("label_target"))), 2)
+        for row in rows_train
+    ])
+    t_val = np.asarray([
+        target_map.get(row.get("teacher_target", row.get("target", row.get("label_target"))), 2)
+        for row in rows_val
+    ])
     cw = np.ones(3)
     for c in range(3):
         count = max(1, int((t_train == c).sum()))

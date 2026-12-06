@@ -125,6 +125,30 @@ AstrBot WebUI → 插件 → 心跳感知。
 
 查看插件状态、BGE 地址、策略文件和会话数。
 
+## 意图模型
+
+插件支持一个轻量模型：`BGE embedding + 手工特征 + 逻辑回归`，输出连续概率而不是二极管。
+
+```json
+{"reply": 0.696, "target": "GROUP", "bot": 0.065}
+```
+
+相关配置：
+
+```json
+"use_model": true,
+"shadow_mode": true,
+"model_path": "training/model.json",
+"reply_threshold": 0.5,
+"target_threshold": 0.4
+```
+
+- `shadow_mode=true`：只记录概率，不真正拦截，用于观察和收集样本
+- `reply_threshold`：接话概率阈值，越高越少说话
+- `target_threshold`：目标为 Bot 的概率阈值
+
+训练脚本和模型说明见 `training/README.md`。
+
 ## 策略文件
 
 `policy.json` 由教师模型生成，包含：

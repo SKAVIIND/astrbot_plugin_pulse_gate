@@ -1,5 +1,6 @@
 __pycache__/
 *.pyc
 training/*.jsonl
+!training/sample_scenes.jsonl
 training/data/
 training/*.log

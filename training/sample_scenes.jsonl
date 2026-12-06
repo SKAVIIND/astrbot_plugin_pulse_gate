@@ -1,0 +1,237 @@
+{"speaker": "用户A", "text": "有人今天打排位吗？", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "我我我，等我吃完饭", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "你们几点开", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "八点吧，先到先等", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": true, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "{BOT} 你会打王者吗", "is_bot": false, "reply": 1, "target": "BOT", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "{BOT}", "text": "我不会打游戏，不过可以帮你们记时间提醒", "is_bot": true, "reply": 0, "target": "BOT", "prev_is_bot": false, "prev_has_you": true, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "哈哈那算了", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": true, "prev_has_you": true, "recent_bot_speaks": true}
+{"speaker": "用户A", "text": "八点见兄弟们", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": true}
+{"speaker": "用户B", "text": "今天食堂的菜好难吃", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "哪个食堂", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "二食堂，那个红烧肉跟橡皮一样", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "我昨天也吃了，确实不行", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "一食堂还行，推荐", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "@ {BOT} 你平时在哪吃", "is_bot": false, "reply": 1, "target": "BOT", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "{BOT}", "text": "我不吃饭呀，不过可以帮你查食堂营业时间", "is_bot": true, "reply": 0, "target": "BOT", "prev_is_bot": false, "prev_has_you": true, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "行吧，明天去一食堂试试", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": true, "prev_has_you": true, "recent_bot_speaks": true}
+{"speaker": "用户C", "text": "带上我", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": true}
+{"speaker": "用户A", "text": "[图片]", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "这猫好可爱", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "你养的？", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "楼下流浪猫，天天来蹭饭", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": true, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "我上次也喂过一只橘的", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "{BOT} 你喜欢猫吗", "is_bot": false, "reply": 1, "target": "BOT", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "{BOT}", "text": "我没有偏好，不过猫确实很受欢迎", "is_bot": true, "reply": 0, "target": "BOT", "prev_is_bot": false, "prev_has_you": true, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "它明天估计还来", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": true, "prev_has_you": false, "recent_bot_speaks": true}
+{"speaker": "用户B", "text": "记得拍照", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": true}
+{"speaker": "用户C", "text": "明天是不是要交作业了", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "对，物理那个实验报告", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "我还没开始写呢", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "我也是，今晚通宵吧", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "数据我发群里了，你们参考下", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "好人一生平安", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": true, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "@ {BOT} 帮我整理个实验报告模板", "is_bot": false, "reply": 1, "target": "BOT", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "{BOT}", "text": "可以给你一个通用结构，具体数据要自己填哦", "is_bot": true, "reply": 0, "target": "BOT", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "谢了", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": true, "prev_has_you": true, "recent_bot_speaks": true}
+{"speaker": "用户B", "text": "今晚十点群里对下答案？", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": true}
+{"speaker": "用户A", "text": "刚看完那部新电影", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "怎么样，值得看吗", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "特效不错，剧情一般", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "我周末打算去看", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "票价多少", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "我买的四十一张", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "有点贵啊", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "{BOT} 现在有什么优惠票吗", "is_bot": false, "reply": 1, "target": "BOT", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "{BOT}", "text": "我查不到实时票价，建议看购票App", "is_bot": true, "reply": 0, "target": "BOT", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "行吧，那我还是等流媒体", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": true, "prev_has_you": false, "recent_bot_speaks": true}
+{"speaker": "用户B", "text": "谁在群里发个红包呗", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "穷，没钱", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "哈哈等下个月发工资", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "@ {BOT} 你会发红包吗", "is_bot": false, "reply": 1, "target": "GROUP", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "{BOT}", "text": "我不会发红包，不过可以给群友讲个笑话", "is_bot": true, "reply": 0, "target": "BOT", "prev_is_bot": false, "prev_has_you": true, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "讲一个", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": true, "prev_has_you": false, "recent_bot_speaks": true}
+{"speaker": "用户A", "text": "别讲冷笑话啊", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": true}
+{"speaker": "用户B", "text": "我赌它讲冷的", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": true}
+{"speaker": "用户C", "text": "哈哈哈", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": true}
+{"speaker": "用户A", "text": "今晚有人打排位吗", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "我我我，等我吃完饭", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "你们几点开始啊，我十点后才能上线", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "那就十点半吧，先到先开", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": true, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "{BOT} 你会打游戏吗，来凑个数", "is_bot": false, "reply": 1, "target": "BOT", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "{BOT}", "text": "我不会打排位，但可以帮你们记战绩～", "is_bot": true, "reply": 0, "target": "BOT", "prev_is_bot": false, "prev_has_you": true, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "哈哈哈这机器人还挺会说话", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": true, "prev_has_you": true, "recent_bot_speaks": true}
+{"speaker": "用户A", "text": "那就定了，十点半群里喊一声", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": true}
+{"speaker": "用户B", "text": "行，我先去吃饭了", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": true}
+{"speaker": "用户C", "text": "今天食堂那个红烧肉也太咸了吧", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "我也觉得，齁得慌", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "我打的番茄炒蛋还行，就是蛋太少", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "明天还是点外卖吧", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "@BOT 附近有啥好吃的推荐不", "is_bot": false, "reply": 1, "target": "BOT", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "{BOT}", "text": "可以试试学校西门那家牛肉面，评价不错。", "is_bot": true, "reply": 0, "target": "BOT", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "那家我去过，分量是真大", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": true, "prev_has_you": false, "recent_bot_speaks": true}
+{"speaker": "用户C", "text": "明天中午走一个？", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": true}
+{"speaker": "用户A", "text": "可以可以", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": true}
+{"speaker": "用户B", "text": "兄弟们，期末复习到哪了", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "才刚开始，头大", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "高数那章我完全看不懂", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "要不要晚上一起自习", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "图书馆还抢得到座吗", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "@BOT 图书馆几点关门来着", "is_bot": false, "reply": 1, "target": "BOT", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "{BOT}", "text": "一般是晚上十点闭馆，节假日可能提前。", "is_bot": true, "reply": 0, "target": "BOT", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "那咱们七点去，能坐到十点", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": true, "prev_has_you": false, "recent_bot_speaks": true}
+{"speaker": "用户A", "text": "行，我带上笔记", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": true}
+{"speaker": "用户C", "text": "我也去，顺便问问你们高数题", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": true}
+{"speaker": "用户A", "text": "周末天气好像不错", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "想出去爬山，有人一起吗", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "爬哪座，别太远", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "就城郊那个，来回半天够了", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "我可以，早上几点集合", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "八点地铁站吧", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "@BOT 周末城郊那山天气预报咋样", "is_bot": false, "reply": 1, "target": "BOT", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "{BOT}", "text": "看预报周六多云，气温适宜，适合出行。", "is_bot": true, "reply": 0, "target": "BOT", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "那太好了，我带点零食", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": true, "prev_has_you": false, "recent_bot_speaks": true}
+{"speaker": "用户C", "text": "我负责拍照", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": true}
+{"speaker": "用户C", "text": "群里怎么突然安静了", "is_bot": false, "reply": 0, "target": "GROUP", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "都在忙吧", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "我刚睡醒，怎么了", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "没事，就想找个人聊天", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "聊啥，来点话题", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "最近有啥好剧推荐吗", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "@BOT 你有没有好看的剧推荐", "is_bot": false, "reply": 1, "target": "BOT", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "{BOT}", "text": "我比较推荐节奏轻松的短剧，适合下饭～", "is_bot": true, "reply": 0, "target": "BOT", "prev_is_bot": false, "prev_has_you": true, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "行，我晚上找一部看看", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": true, "prev_has_you": false, "recent_bot_speaks": true}
+{"speaker": "用户B", "text": "看完记得来群里吐槽", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": true}
+{"speaker": "用户A", "text": "有人会修电脑吗，我笔记本开不了机", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "是不是没电了，先充会儿", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "充了一晚上还是没反应", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "长按电源键十秒试试", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "试了，还是不行", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "那可能是硬件问题，得送修", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "@BOT 这种情况一般咋处理", "is_bot": false, "reply": 1, "target": "BOT", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "{BOT}", "text": "建议先检查电源适配器，再尝试放静电，不行就送售后检测。", "is_bot": true, "reply": 0, "target": "BOT", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "好，我下午拿去店里看看", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": true, "prev_has_you": false, "recent_bot_speaks": true}
+{"speaker": "用户B", "text": "修好了记得说一声", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": true}
+{"speaker": "用户A", "text": "今天下班路上看到有人穿短袖，我穿羽绒服，我俩对视了一下都笑了", "is_bot": false, "reply": 0, "target": "GROUP", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "哈哈哈哈这种天气就是乱穿衣", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "我早上出门穿卫衣，中午热到想脱光", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "对，温差太大了", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "{BOT} 明天几度啊", "is_bot": false, "reply": 1, "target": "BOT", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "{BOT}", "text": "明天最高18度最低7度，早晚还是有点凉的，建议带件外套~", "is_bot": true, "reply": 0, "target": "BOT", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "好家伙机器人比天气预报还准", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": true, "prev_has_you": false, "recent_bot_speaks": true}
+{"speaker": "用户A", "text": "它是不是偷偷接了气象局接口", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": true}
+{"speaker": "用户B", "text": "笑死，那我以后出门先问它", "is_bot": false, "reply": 0, "target": "GROUP", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": true}
+{"speaker": "用户C", "text": "有没有人玩那个新出的解谜游戏，卡第三关了", "is_bot": false, "reply": 0, "target": "GROUP", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "你说的是不是那个画风很暗的", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "对对对，就是那个", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": true, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "我玩到第五关了，第三关那个密码是看墙上的钟", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "钟？我根本没注意到有钟", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "在左边那个暗门后面，要用手电筒照", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "懂了懂了，谢谢大佬", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "你们在聊啥游戏，听着挺有意思", "is_bot": false, "reply": 0, "target": "GROUP", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "{BOT} 你会玩解谜游戏吗", "is_bot": false, "reply": 1, "target": "BOT", "prev_is_bot": false, "prev_has_you": true, "recent_bot_speaks": false}
+{"speaker": "{BOT}", "text": "我不会玩，但我可以帮你查攻略、整理线索，卡关的话把谜题描述发我~", "is_bot": true, "reply": 0, "target": "BOT", "prev_is_bot": false, "prev_has_you": true, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "它连吹牛都不会，太实诚了", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": true, "prev_has_you": true, "recent_bot_speaks": true}
+{"speaker": "用户B", "text": "今天食堂的菜咸到我怀疑人生", "is_bot": false, "reply": 0, "target": "GROUP", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "哪个窗口啊，避个雷", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "二楼靠里面那个，红烧肉跟盐不要钱一样", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "我昨天吃的也是那个，我以为是厨师失恋了", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "哈哈哈哈失恋梗", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "话说楼下奶茶店是不是换人了，味道变了", "is_bot": false, "reply": 0, "target": "GROUP", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "好像是的，我上周喝那杯甜到齁", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "{BOT} 食堂咸怎么办", "is_bot": false, "reply": 1, "target": "BOT", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "{BOT}", "text": "可以多喝点水，或者下次让师傅少放盐~ 如果持续太咸也可以跟食堂反馈一下。", "is_bot": true, "reply": 0, "target": "BOT", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "机器人说得对，我明天去提意见", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": true, "prev_has_you": false, "recent_bot_speaks": true}
+{"speaker": "用户C", "text": "你要是真去提，记得拍照留念", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": true}
+{"speaker": "用户A", "text": "周末有局吗，好久没一起吃饭了", "is_bot": false, "reply": 0, "target": "GROUP", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "周六不行，要加班", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "周日我可以，吃啥", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "火锅？还是上次那家烤肉", "is_bot": false, "reply": 0, "target": "GROUP", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "火锅吧，天冷了", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "我也投火锅一票，虽然我去不了", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "那就周日火锅，定个时间", "is_bot": false, "reply": 0, "target": "GROUP", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "六点？", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "行，六点，我订位子", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "{BOT} 帮我们记一下，周日下午六点火锅", "is_bot": false, "reply": 1, "target": "BOT", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "{BOT}", "text": "好的，已记下：周日下午六点火锅聚餐~ 别忘了提前订位哦。", "is_bot": true, "reply": 0, "target": "BOT", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "羡慕，我只能闻着味儿加班", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": true, "prev_has_you": false, "recent_bot_speaks": true}
+{"speaker": "用户C", "text": "刚才地铁上有人外放视频，声音大得整个车厢都听得见", "is_bot": false, "reply": 0, "target": "GROUP", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "这种真的很烦", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "我一般会看他一眼，看他有没有自觉", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "我看了，他跟我对视完继续放", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "笑不出来，太真实了", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "现在还有人带耳机出门吗，我感觉挺多的", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "有啊，可能他就想放给大家听", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "{BOT} 遇到外放你会怎么办", "is_bot": false, "reply": 1, "target": "BOT", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "{BOT}", "text": "我如果在地铁上，会先礼貌提醒一下；一般多数人会关小声，实在不行可以找工作人员。", "is_bot": true, "reply": 0, "target": "BOT", "prev_is_bot": false, "prev_has_you": true, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "机器人还挺有礼貌", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": true, "prev_has_you": false, "recent_bot_speaks": true}
+{"speaker": "用户C", "text": "比我冷静多了，我表情已经很不友善了", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": true}
+{"speaker": "用户B", "text": "有人看昨晚那场球吗，最后三分钟太刺激了", "is_bot": false, "reply": 0, "target": "GROUP", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "看了！那个三分绝了", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "我都从沙发上蹦起来了", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "没看，第二天要早起，悔死", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "集锦值得补，五佳球里绝对有", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "那我中午摸鱼的时候看看", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "{BOT} 昨晚那场球谁赢了", "is_bot": false, "reply": 1, "target": "BOT", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "{BOT}", "text": "抱歉，我没法实时获取昨晚赛况，你可以搜下体育新闻的比分~", "is_bot": true, "reply": 0, "target": "BOT", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "哈哈它终于有不会的了", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": true, "prev_has_you": true, "recent_bot_speaks": true}
+{"speaker": "用户C", "text": "我还以为它啥都知道", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": true}
+{"speaker": "用户B", "text": "那下次比赛完我直接来播报", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": true}
+{"speaker": "用户A", "text": "有人知道年会抽奖的报名链接在哪儿吗", "is_bot": false, "reply": 0, "target": "GROUP", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "群公告里翻一下，我上午还看到过", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "公告太多了，翻了半天没找到😂", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "@用户B 你那会儿说的是不是置顶那个表", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "对对，就是那个在线文档", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": true, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "找到了找到了，谢谢", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "{BOT} 帮我看看年会一般几点开始", "is_bot": false, "reply": 1, "target": "BOT", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "这个问机器人没用吧，它又不知道", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "试试嘛，万一它知道呢", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "下班前得把表填了，我先撤", "is_bot": false, "reply": 0, "target": "GROUP", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "周末有人打球吗，三缺一", "is_bot": false, "reply": 0, "target": "GROUP", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "几点，在哪儿", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "周六下午三点，老地方", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "我周六要加班，惨", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "那还差一个，{BOT} 会打球不", "is_bot": false, "reply": 1, "target": "BOT", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "哈哈哈它连球都没有", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "可以当记分员嘛", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "你们先组，我要是能溜出来就去找你们", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "行，那先定周五四点前给个准信", "is_bot": false, "reply": 0, "target": "GROUP", "prev_is_bot": false, "prev_has_you": true, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "刚才那个 bug 复现了吗", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "复现了，是缓存没清导致的", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "那得加个过期时间吧", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "嗯，我下午改一版提交", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "顺手把日志也加一下吧，排查起来方便", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "好，一起弄了", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "{BOT} 你能帮忙看下这个报错是什么原因吗", "is_bot": false, "reply": 1, "target": "BOT", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "你把报错贴出来啊，光问谁知道", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": true, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "等下我截个图", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": true, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "我猜八成还是那个空指针", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "今晚谁有空一起开黑", "is_bot": false, "reply": 0, "target": "GROUP", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "我我我，九点以后", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "我可能得晚点，要陪家里人吃饭", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "行，那先九点，凑够三个人就开", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "@用户B 你吃完饭喊我们一声", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "好的，尽量不鸽", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": true, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "{BOT} 你也来吗，缺个辅助", "is_bot": false, "reply": 1, "target": "BOT", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "它能干啥，当吉祥物吗", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": true, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "哈哈哈哈吉祥物也行", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "那我也来，别嫌弃我菜", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "今天食堂那个新菜你们吃了没", "is_bot": false, "reply": 0, "target": "GROUP", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "吃了，齁咸", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": true, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "我觉得还行啊，可能我口味重", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "那明天还是点外卖吧", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "同意，谁开个团", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "我来开，想吃的报数", "is_bot": false, "reply": 0, "target": "GROUP", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "{BOT} 你会做饭吗", "is_bot": false, "reply": 1, "target": "BOT", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "问它这个干嘛，它又不会下厨", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": true, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "说不定它会给菜谱", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "算了算了，我自己看菜单去", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "刚才那个会议改到几点了", "is_bot": false, "reply": 0, "target": "GROUP", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "改成三点半了，邮件里写的", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "哦哦，那我得赶紧把材料整理一下", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "我这边材料已经发群里了", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "@用户C 你那份还差多少", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "快了，十分钟搞定", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": true, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "{BOT} 帮我把会议改期的通知再发一遍", "is_bot": false, "reply": 1, "target": "BOT", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户A", "text": "它发不了通知吧，还是得你自己来", "is_bot": false, "reply": 0, "target": "OTHER", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
+{"speaker": "用户C", "text": "材料弄完了，我先发过去", "is_bot": false, "reply": 0, "target": "GROUP", "prev_is_bot": false, "prev_has_you": true, "recent_bot_speaks": false}
+{"speaker": "用户B", "text": "收到，那三点半见", "is_bot": false, "reply": 0, "target": "GROUP", "prev_is_bot": false, "prev_has_you": false, "recent_bot_speaks": false}
