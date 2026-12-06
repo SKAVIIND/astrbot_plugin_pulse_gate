@@ -98,6 +98,7 @@ class SessionState:
     merge_timer: Optional[asyncio.Task] = None
     merge_generation: int = 0
     merge_direct: bool = False
+    merge_quote_id: str = ""
     merge_mode: str = "both"
     seen_ids: Deque[str] = field(default_factory=lambda: deque(maxlen=100))
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
@@ -700,12 +701,19 @@ class PerceptionRouterPlugin(Star):
         merged: str,
         direct: bool,
         extra_components: Optional[List[Any]] = None,
+        quote_id: str = "",
     ) -> None:
         """把最新 event 改写成合并后的、可重新进入 Pipeline 的事件。"""
         try:
             event.message_str = merged
             message_obj = getattr(event, "message_obj", None)
             if message_obj is not None:
+                # 引用回复指向触发本轮对话的那条消息，避免合并后引用错人。
+                if quote_id and bool(self._cfg_bool("quote_trigger_message", True)):
+                    try:
+                        message_obj.message_id = str(quote_id)
+                    except Exception:
+                        logger.debug("[pulse-gate] 设置引用消息 id 失败", exc_info=True)
                 try:
                     message_obj.message_str = merged
                 except Exception:
@@ -877,10 +885,12 @@ class PerceptionRouterPlugin(Star):
                 records = list(state.pending)
                 direct = state.merge_direct
                 mode = state.merge_mode
+                quote_id = state.merge_quote_id
                 state.pending.clear()
                 state.latest_event = None
                 state.merge_timer = None
                 state.merge_direct = False
+                state.merge_quote_id = ""
 
             separator = str(self._cfg("merge_separator", "\n"))
             merged = separator.join(
@@ -906,7 +916,7 @@ class PerceptionRouterPlugin(Star):
                 for component in item.components:
                     if not isinstance(component, Plain):
                         extra_components.append(component)
-            self._rewrite_event(event, merged, direct, extra_components)
+            self._rewrite_event(event, merged, direct, extra_components, quote_id)
             await self._requeue_event(event)
             logger.info(
                 "[pulse-gate] HEARTBEAT REPLY | %d 条消息 | %s | %s",
@@ -997,6 +1007,12 @@ class PerceptionRouterPlugin(Star):
         )
         state.latest_event = event
         state.merge_direct = state.merge_direct or direct
+        message_id = str(getattr(event.message_obj, "message_id", "") or "")
+        if not state.merge_quote_id and message_id:
+            state.merge_quote_id = message_id
+        if direct and message_id and bool(self._cfg_bool("quote_trigger_message", True)):
+            # 直接叫 Bot 的那条优先作为引用目标
+            state.merge_quote_id = message_id
 
         if mode == "perception":
             await self._perceive_now(event, state, record, direct)

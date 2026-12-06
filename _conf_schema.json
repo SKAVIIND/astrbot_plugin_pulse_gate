@@ -205,5 +205,11 @@
     "type": "float",
     "description": "目标为 Bot 的概率阈值",
     "default": 0.4
+  },
+  "quote_trigger_message": {
+    "type": "bool",
+    "description": "引用触发消息",
+    "default": true,
+    "hint": "合并回复时引用触发本轮对话的那条消息，避免引用到合并批次里的最后一条。"
   }
 }

@@ -149,6 +149,17 @@ AstrBot WebUI → 插件 → 心跳感知。
 
 训练脚本和模型说明见 `training/README.md`。
 
+## 引用回复
+
+合并多条消息后，插件会把 `message_obj.message_id` 改成**触发本轮对话的那条消息**：
+
+- 有人直接叫 Bot / @ Bot → 引用那条
+- 没有人直接叫 Bot → 引用批次里的第一条
+
+AstrBot 的 `platform_settings.reply_with_quote` 会用它生成引用，所以工具调用后的最终回复也会引用正确的人，不会指到合并批次的最后一条。
+
+配置 `quote_trigger_message=false` 可关闭。
+
 ## 策略文件
 
 `policy.json` 由教师模型生成，包含：
