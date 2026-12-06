@@ -106,6 +106,14 @@ class BgeClient:
         self.model = model
         self.timeout = timeout
         self._cache: Dict[str, List[float]] = {}
+        self._lock: Optional[asyncio.Lock] = None
+
+    async def embed_async(self, texts: List[str]) -> List[List[float]]:
+        """异步入口：把同步 requests 调用放到线程池，避免阻塞事件循环。"""
+        if self._lock is None:
+            self._lock = asyncio.Lock()
+        async with self._lock:
+            return await asyncio.to_thread(self.embed, texts)
 
     def embed(self, texts: List[str]) -> List[List[float]]:
         if not texts:
@@ -136,14 +144,14 @@ class BgeClient:
             return 0.0
         return dot / (na * nb)
 
-    def score_labels(
+    async def score_labels(
         self, text: str, labels: Dict[str, List[str]]
     ) -> Dict[str, Tuple[float, str]]:
-        vector = self.embed([text])[0]
+        vector = (await self.embed_async([text]))[0]
         result: Dict[str, Tuple[float, str]] = {}
         for label, templates in labels.items():
             best_score, best_template = -1.0, ""
-            for template, template_vector in zip(templates, self.embed(templates)):
+            for template, template_vector in zip(templates, await self.embed_async(templates)):
                 score = self.cosine(vector, template_vector)
                 if score > best_score:
                     best_score, best_template = score, template
@@ -178,7 +186,7 @@ class PerceptionRouterPlugin(Star):
         self.direct_markers = list(
             (self.policy.get("target") or {}).get("direct_address_markers") or []
         )
-        self.bot_names = self._cfg_list("bot_names", "assistant,assistant,小assistant")
+        self.bot_names = self._cfg_list("bot_names", "assistant,小助手")
         self.bge = BgeClient(
             endpoint=str(
                 self._cfg(
@@ -512,7 +520,7 @@ class PerceptionRouterPlugin(Star):
             ]
         )
 
-    def _intent(
+    async def _intent(
         self, record: Record, history: Deque[Record]
     ) -> Tuple[bool, str, Dict[str, Tuple[float, str]], float]:
         direct = record.mentions_bot or record.reply_to_bot or self._mention_role(
@@ -521,7 +529,7 @@ class PerceptionRouterPlugin(Star):
         # 关键：第一层只看当前消息。历史里只要有人提过 Bot，不能反复激活。
         text = f"[当前消息]\n{record.sender}: {record.text}"
         try:
-            scores = self.bge.score_labels(text, self.intent_labels)
+            scores = await self.bge.score_labels(text, self.intent_labels)
             ranked = sorted(scores.items(), key=lambda item: item[1][0], reverse=True)
             best_label, (best_score, _) = ranked[0]
             second_score = ranked[1][1][0]
@@ -540,7 +548,7 @@ class PerceptionRouterPlugin(Star):
             return False, f"分差 {margin:.4f} < {min_margin:.2f}", scores, margin
         return best_label == "REPLY", f"{best_label} 分数 {best_score:.4f}", scores, margin
 
-    def _target(
+    async def _target(
         self, record: Record, history: Deque[Record]
     ) -> Tuple[bool, str, str, Dict[str, Tuple[float, str]], float]:
         target, kind = self._infer_target(record, history)
@@ -559,7 +567,7 @@ class PerceptionRouterPlugin(Star):
             return False, target, "群内泛问，不默认算作对 Bot 说", {}, 0.0
 
         try:
-            scores = self.bge.score_labels(
+            scores = await self.bge.score_labels(
                 self._target_text(record, history, target), self.target_labels
             )
         except Exception as exc:
@@ -690,7 +698,7 @@ class PerceptionRouterPlugin(Star):
             raise RuntimeError("找不到 AstrBot event_queue，无法重新投递")
         await queue.put(event)
 
-    def _evaluate_merged(
+    async def _evaluate_merged(
         self,
         state: SessionState,
         records: List[Record],
@@ -712,11 +720,11 @@ class PerceptionRouterPlugin(Star):
             reply_to_bot=direct,
         )
 
-        intent_ok, intent_reason, _, _ = self._intent(synthetic, state.history)
+        intent_ok, intent_reason, _, _ = await self._intent(synthetic, state.history)
         if not intent_ok:
             return False, f"intent: {intent_reason}"
 
-        target_ok, target, target_reason, _, _ = self._target(
+        target_ok, target, target_reason, _, _ = await self._target(
             synthetic, state.history
         )
         if not target_ok:
@@ -728,7 +736,7 @@ class PerceptionRouterPlugin(Star):
 
         return True, f"intent/target/gate 通过 | target={target}"
 
-    def _perceive_now(
+    async def _perceive_now(
         self,
         event: AstrMessageEvent,
         state: SessionState,
@@ -736,7 +744,7 @@ class PerceptionRouterPlugin(Star):
         direct: bool,
     ) -> None:
         """perception 模式：不延迟，立即做一次 BGE 判断。"""
-        allow, reason = self._evaluate_merged(state, [record], record.text, direct)
+        allow, reason = await self._evaluate_merged(state, [record], record.text, direct)
         state.pending.clear()
         if allow:
             if bool(self._cfg("enforce", False)):
@@ -792,7 +800,9 @@ class PerceptionRouterPlugin(Star):
             if mode == "heartbeat":
                 allow, reason = True, "heartbeat 模式，不做 BGE 判断"
             else:
-                allow, reason = self._evaluate_merged(state, records, merged, direct)
+                allow, reason = await self._evaluate_merged(
+                    state, records, merged, direct
+                )
             if not allow and bool(self._cfg("enforce", False)):
                 logger.info(
                     "[pulse-gate] HEARTBEAT IGNORE | %s | %s", merged, reason
@@ -884,7 +894,7 @@ class PerceptionRouterPlugin(Star):
         state.merge_direct = state.merge_direct or direct
 
         if mode == "perception":
-            self._perceive_now(event, state, record, direct)
+            await self._perceive_now(event, state, record, direct)
             return
 
         state.merge_mode = mode

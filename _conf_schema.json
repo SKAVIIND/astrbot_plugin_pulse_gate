@@ -62,7 +62,7 @@
   "bot_names": {
     "type": "text",
     "description": "Bot 名称/别名",
-    "default": "assistant,assistant,小assistant",
+    "default": "assistant,小助手",
     "hint": "逗号或换行分隔。用于识别 @、当面称呼和第三人称提及。"
   },
   "bge_endpoint": {
