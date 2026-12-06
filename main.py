@@ -77,6 +77,7 @@ class Record:
     is_bot: bool = False
     is_private: bool = False
     mentions_bot: bool = False
+    mentions_other: bool = False
     reply_to_bot: bool = False
     reply_to_other: bool = False
     reply_sender: str = ""
@@ -373,6 +374,7 @@ class PerceptionRouterPlugin(Star):
         self_id = str(event.get_self_id() or "")
         parts: List[str] = []
         mentions_bot = False
+        mentions_other = False
         reply_to_bot = False
         reply_to_other = False
         reply_sender = ""
@@ -388,6 +390,8 @@ class PerceptionRouterPlugin(Star):
                 qq = str(getattr(component, "qq", "") or "")
                 if self._is_bot(qq, self_id) or self._is_bot(name, self_id):
                     mentions_bot = True
+                else:
+                    mentions_other = True
             elif isinstance(component, Reply):
                 sender_id = str(getattr(component, "sender_id", "") or "")
                 sender_nickname = str(getattr(component, "sender_nickname", "") or "")
@@ -404,7 +408,14 @@ class PerceptionRouterPlugin(Star):
         text = "".join(parts).strip() or str(event.message_str or "").strip()
         if not text and any(isinstance(component, Image) for component in components):
             text = "[图片]"
-        return text, mentions_bot, reply_to_bot, reply_to_other, reply_sender
+        return (
+            text,
+            mentions_bot,
+            mentions_other,
+            reply_to_bot,
+            reply_to_other,
+            reply_sender,
+        )
 
     def _drop(self, event: AstrMessageEvent, reason: str) -> None:
         """按 enforce 配置决定是否阻止 AstrBot 默认 LLM 回复。"""
@@ -423,6 +434,7 @@ class PerceptionRouterPlugin(Star):
         event: AstrMessageEvent,
         text: str,
         mentions_bot: bool,
+        mentions_other: bool,
         reply_to_bot: bool,
         reply_to_other: bool,
         reply_sender: str,
@@ -444,6 +456,7 @@ class PerceptionRouterPlugin(Star):
             components=components,
             is_private=is_private,
             mentions_bot=mentions_bot,
+            mentions_other=mentions_other,
             reply_to_bot=reply_to_bot,
             reply_to_other=reply_to_other,
             reply_sender=reply_sender,
@@ -483,6 +496,8 @@ class PerceptionRouterPlugin(Star):
             return "bot", "mentions_bot"
         if record.reply_to_other:
             return record.reply_sender or "other", "reply_to_other"
+        if record.mentions_other:
+            return "other", "mentions_other"
         if any(word in record.text for word in ("你们", "大家", "各位", "群友")):
             return "group", "group_plural"
         role = self._mention_role(record.text)
@@ -503,31 +518,14 @@ class PerceptionRouterPlugin(Star):
             return previous.sender, "recent_human_reference"
         return "unknown", "unknown"
 
-    def _target_text(self, record: Record, history: Deque[Record], target: str) -> str:
-        previous = None
-        for item in reversed(history):
-            if item.message_id != record.message_id:
-                previous = item
-                break
-        # 目标判断同样只看当前消息；历史里的 @assistant 不能影响当前消息。
-        return "\n".join(
-            [
-                f"[人格] {self._cfg('bot_display_name', 'assistant')}",
-                f"[说话人] {record.sender}",
-                f"[目标对象] {target}",
-                "[当前消息]",
-                f"{record.sender}: {record.text}",
-            ]
-        )
-
     async def _intent(
         self, record: Record, history: Deque[Record]
     ) -> Tuple[bool, str, Dict[str, Tuple[float, str]], float]:
         direct = record.mentions_bot or record.reply_to_bot or self._mention_role(
             record.text
         ) == "vocative"
-        # 关键：第一层只看当前消息。历史里只要有人提过 Bot，不能反复激活。
-        text = f"[当前消息]\n{record.sender}: {record.text}"
+        # 只 embed 消息正文：前缀会稀释语义，导致分差被压缩。
+        text = record.text
         try:
             scores = await self.bge.score_labels(text, self.intent_labels)
             ranked = sorted(scores.items(), key=lambda item: item[1][0], reverse=True)
@@ -561,15 +559,20 @@ class PerceptionRouterPlugin(Star):
             "recent_bot_reference",
         ):
             return True, target, "目标显式指向 Bot", {}, 0.0
-        if kind in ("other", "reply_to_other", "third_person", "recent_human_reference"):
+        if kind in (
+            "other",
+            "reply_to_other",
+            "mentions_other",
+            "third_person",
+            "recent_human_reference",
+        ):
             return False, target, "目标显式指向其他群友", {}, 0.0
         if kind == "group":
             return False, target, "群内泛问，不默认算作对 Bot 说", {}, 0.0
 
         try:
-            scores = await self.bge.score_labels(
-                self._target_text(record, history, target), self.target_labels
-            )
+            # 目标层同样只 embed 正文；对谁说话靠称呼、代词和上下文规则判断。
+            scores = await self.bge.score_labels(record.text, self.target_labels)
         except Exception as exc:
             logger.warning("[pulse-gate] BGE 目标失败: %s", exc)
             return False, target, "BGE 不可用且目标不明确", {}, 0.0
@@ -717,6 +720,7 @@ class PerceptionRouterPlugin(Star):
             text=merged,
             is_private=latest.is_private,
             mentions_bot=direct,
+            mentions_other=any(item.mentions_other for item in records),
             reply_to_bot=direct,
         )
 
@@ -862,7 +866,14 @@ class PerceptionRouterPlugin(Star):
             self._record_self(event)
             return
 
-        text, mentions_bot, reply_to_bot, reply_to_other, reply_sender = self._extract(event)
+        (
+            text,
+            mentions_bot,
+            mentions_other,
+            reply_to_bot,
+            reply_to_other,
+            reply_sender,
+        ) = self._extract(event)
         if not text:
             return
 
@@ -883,7 +894,13 @@ class PerceptionRouterPlugin(Star):
             return
 
         record = self._record_user(
-            event, text, mentions_bot, reply_to_bot, reply_to_other, reply_sender
+            event,
+            text,
+            mentions_bot,
+            mentions_other,
+            reply_to_bot,
+            reply_to_other,
+            reply_sender,
         )
         direct = (
             mentions_bot
