@@ -23,8 +23,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Deque, Dict, List, Optional, Tuple
 
-import requests
-
 from astrbot.api import AstrBotConfig, logger
 from astrbot.api.event import AstrMessageEvent, filter
 from astrbot.api.message_components import At, Image, Plain, Reply
@@ -107,52 +105,31 @@ class SessionState:
 
 
 class BgeClient:
-    def __init__(self, endpoint: str, model: str, timeout: float):
-        self.endpoint = endpoint
-        self.model = model
-        self.timeout = timeout
+    """Embedding 客户端：只使用 AstrBot 原生 embedding provider。"""
+
+    def __init__(self, provider=None):
+        self.provider = provider
         self._cache: Dict[str, List[float]] = {}
         self._lock: Optional[asyncio.Lock] = None
-        self.provider = None
 
     def set_provider(self, provider) -> None:
         self.provider = provider
+        self._cache.clear()
 
     async def embed_async(self, texts: List[str]) -> List[List[float]]:
-        """优先使用 AstrBot 原生 embedding provider，否则走同步 HTTP 线程池。"""
         if not texts:
             return []
+        if self.provider is None:
+            raise RuntimeError("未配置 embedding provider")
         if self._lock is None:
             self._lock = asyncio.Lock()
         async with self._lock:
-            if self.provider is None:
-                return await asyncio.to_thread(self.embed, texts)
             pending = [text for text in texts if text not in self._cache]
             if pending:
                 vectors = await self.provider.get_embeddings(pending)
                 for text, vector in zip(pending, vectors):
                     self._cache[text] = list(vector)
             return [self._cache[text] for text in texts]
-
-    def embed(self, texts: List[str]) -> List[List[float]]:
-        if not texts:
-            return []
-        pending = [text for text in texts if text not in self._cache]
-        if pending:
-            response = requests.post(
-                self.endpoint,
-                json={"input": pending, "model": self.model},
-                timeout=self.timeout,
-            )
-            response.raise_for_status()
-            payload = response.json()
-            data = payload.get("data")
-            if not isinstance(data, list) or len(data) != len(pending):
-                raise RuntimeError(f"BGE 返回异常: {str(payload)[:200]}")
-            data = sorted(data, key=lambda item: int(item.get("index", 0)))
-            for text, item in zip(pending, data):
-                self._cache[text] = list(item["embedding"])
-        return [self._cache[text] for text in texts]
 
     @staticmethod
     def cosine(a: List[float], b: List[float]) -> float:
@@ -206,15 +183,7 @@ class PerceptionRouterPlugin(Star):
             (self.policy.get("target") or {}).get("direct_address_markers") or []
         )
         self.bot_names = self._cfg_list("bot_names", "assistant,小助手")
-        self.bge = BgeClient(
-            endpoint=str(
-                self._cfg(
-                    "bge_endpoint", "http://127.0.0.1:8000/v1/embeddings"
-                )
-            ),
-            model=str(self._cfg("bge_model", "bge-small-zh-v1.5")),
-            timeout=float(self._cfg("bge_timeout", 20)),
-        )
+        self.bge = BgeClient()
         self.sessions: Dict[str, SessionState] = {}
         self.bge_ready = False
         self.model: Optional[PulseModel] = None
@@ -235,6 +204,7 @@ class PerceptionRouterPlugin(Star):
                 )
             except Exception:
                 logger.info("[pulse-gate] 使用 AstrBot embedding provider")
+        self._load_model()
         try:
             await self.bge.embed_async(
                 self.intent_labels["REPLY"]
@@ -244,13 +214,12 @@ class PerceptionRouterPlugin(Star):
             )
             self.bge_ready = True
             logger.info(
-                "[pulse-gate] BGE 模板已预热 | intent=%d target=%d",
+                "[pulse-gate] embedding 模板已预热 | intent=%d target=%d",
                 len(self.intent_labels["REPLY"]) + len(self.intent_labels["IGNORE"]),
                 len(self.target_labels["TO_BOT"]) + len(self.target_labels["NOT_TO_BOT"]),
             )
         except Exception as exc:
-            logger.warning("[pulse-gate] BGE 预热失败，将按需重试: %s", exc)
-        self._load_model()
+            logger.warning("[pulse-gate] embedding 预热失败，将按需重试: %s", exc)
 
     @staticmethod
     def _plugin_data_dir() -> Path:
@@ -331,16 +300,28 @@ class PerceptionRouterPlugin(Star):
 
     def _resolve_embedding_provider(self):
         provider_id = str(self._cfg("embedding_provider_id", "") or "").strip()
-        if not provider_id:
-            return None
         try:
-            for provider in self.context.get_all_embedding_providers():
+            providers = list(self.context.get_all_embedding_providers())
+        except Exception:
+            logger.warning("[pulse-gate] 获取 embedding provider 失败", exc_info=True)
+            return None
+        if not providers:
+            logger.warning("[pulse-gate] 没有可用的 embedding provider")
+            return None
+        detail = []
+        for provider in providers:
+            try:
+                detail.append(f"{provider.meta().id}(dim={provider.get_dim()})")
+            except Exception:
+                detail.append(str(provider.meta().id))
+        logger.info("[pulse-gate] 可用 embedding providers: %s", ", ".join(detail))
+        if provider_id:
+            for provider in providers:
                 if provider.meta().id == provider_id:
                     return provider
-        except Exception:
-            logger.warning("[pulse-gate] 查找 embedding provider 失败", exc_info=True)
-        logger.warning("[pulse-gate] 未找到 embedding provider: %s", provider_id)
-        return None
+            logger.warning("[pulse-gate] 未找到 embedding provider: %s", provider_id)
+            return None
+        return providers[0]
 
     def _load_model(self) -> None:
         if not self._cfg_bool("use_model", True):
@@ -358,8 +339,24 @@ class PerceptionRouterPlugin(Star):
             except Exception:
                 dim = 0
             if dim and dim != self.model.embedding_dim:
+                configured = str(self._cfg("embedding_provider_id", "") or "").strip()
+                if not configured:
+                    try:
+                        for candidate in self.context.get_all_embedding_providers():
+                            if int(candidate.get_dim()) == self.model.embedding_dim:
+                                self.embedding_provider = candidate
+                                self.bge.set_provider(candidate)
+                                dim = self.model.embedding_dim
+                                logger.info(
+                                    "[pulse-gate] 自动切换到维度匹配的 embedding provider: %s",
+                                    candidate.meta().id,
+                                )
+                                break
+                    except Exception:
+                        logger.debug("[pulse-gate] 自动选择 embedding provider 失败", exc_info=True)
+            if dim and dim != self.model.embedding_dim:
                 logger.warning(
-                    "[pulse-gate] embedding provider 维度 %s 与模型 %s 不一致，模型已禁用",
+                    "[pulse-gate] embedding provider 维度 %s 与模型 %s 不一致，改用模板相似度",
                     dim,
                     self.model.embedding_dim,
                 )

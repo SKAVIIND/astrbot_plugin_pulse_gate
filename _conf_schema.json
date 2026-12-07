@@ -75,23 +75,6 @@
     "default": "assistant,小助手",
     "hint": "逗号或换行分隔。用于识别 @、当面称呼和第三人称提及。"
   },
-  "bge_endpoint": {
-    "type": "string",
-    "description": "BGE 向量接口",
-    "default": "http://127.0.0.1:8000/v1/embeddings",
-    "hint": "填写 BGE embedding 服务地址，按实际部署填写。",
-    "obvious_hint": true
-  },
-  "bge_model": {
-    "type": "string",
-    "description": "BGE 模型名",
-    "default": "bge-small-zh-v1.5"
-  },
-  "bge_timeout": {
-    "type": "float",
-    "description": "BGE 请求超时（秒）",
-    "default": 20
-  },
   "policy_path": {
     "type": "string",
     "description": "判断策略文件",
@@ -279,7 +262,7 @@
     "type": "string",
     "description": "Embedding Provider ID",
     "default": "",
-    "hint": "留空使用下方 bge_endpoint；选择后使用 AstrBot 原生 embedding provider。",
+    "hint": "选择 AstrBot 的 embedding provider；留空使用第一个可用的 embedding provider。模板相似度和训练模型都会使用它。",
     "_special": "select_provider:embedding"
   },
   "llm_judge_history_messages": {

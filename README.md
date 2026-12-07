@@ -51,7 +51,7 @@ AstrBot WebUI → 插件 → 心跳感知。
 - `ignore_platforms`：不接管的平台，默认 `webchat`（AstrBot WebUI 内置聊天），这些平台完全交给 AstrBot 默认逻辑。
 - `group_mode`：群聊模式 `both / heartbeat / perception / off`。
 - `private_mode`：私聊模式 `both / heartbeat / perception / off`，默认 `heartbeat`。
-- `bge_endpoint`：BGE embedding 服务地址，按实际部署填写。
+- `embedding_provider_id`：AstrBot 原生 Embedding Provider 下拉；留空使用第一个可用 provider。
 - `policy_path`：判断策略 JSON，默认 `policy.json`。
 - `heartbeat_min_sec` / `heartbeat_max_sec`：随机心跳延迟，默认 3-8 秒。
 - `merge_separator`：合并消息分隔符。
@@ -123,11 +123,11 @@ AstrBot WebUI → 插件 → 心跳感知。
 /nodebot   # 兼容旧命令
 ```
 
-查看插件状态、BGE 地址、策略文件和会话数。
+查看插件状态、embedding provider、策略文件和会话数。
 
 ## 意图模型
 
-插件支持一个轻量模型：`BGE embedding + 手工特征 + 逻辑回归`，输出连续概率而不是二极管。
+插件支持一个轻量模型：`embedding + 手工特征 + 逻辑回归`，输出连续概率而不是二极管。
 
 ```json
 {"reply": 0.696, "target": "GROUP", "bot": 0.065}
@@ -152,7 +152,7 @@ AstrBot WebUI → 插件 → 心跳感知。
 ## Provider 与人工检查
 
 - `llm_judge_provider`：AstrBot 原生 Provider 下拉（留空用当前会话）
-- `embedding_provider_id`：AstrBot 原生 Embedding Provider 下拉（留空仍用 `bge_endpoint`）
+- `embedding_provider_id`：AstrBot 原生 Embedding Provider 下拉（留空用第一个可用 provider）
 - `llm_judge_history_messages`：LLM 判断带多少条上下文
 - `llm_judge_persona`：判断请求是否追注当前人格
 - `llm_judge_persona_max_chars`：追注人格字数上限
