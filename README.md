@@ -158,6 +158,8 @@ AstrBot WebUI → 插件 → 心跳感知。
 - `on_llm_request` 时用 `TextPart(...).mark_as_temp()` 追加到 `req.extra_user_content_parts`
 - 只对多条消息的批次注入；单条消息不重复注入
 - 引用回复仍然指向触发消息
+- 更早消息的非文本组件（Image / Reply / At / File 等）会追加到重投递事件，
+  文本仍然不改写；最新消息已有 Reply 时不会重复追加
 
 ## 引用回复
 

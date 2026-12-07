@@ -695,6 +695,15 @@ class PerceptionRouterPlugin(Star):
             return 0.0
         return random.uniform(low, high)
 
+    @staticmethod
+    def _component_key(item: Any) -> str:
+        kind = type(item).__name__
+        for attr in ("qq", "name", "file", "url", "path", "id", "message_str"):
+            value = getattr(item, attr, None)
+            if value:
+                return f"{kind}:{value}"
+        return f"{kind}:{id(item)}"
+
     def _rewrite_event(
         self,
         event: AstrMessageEvent,
@@ -702,8 +711,9 @@ class PerceptionRouterPlugin(Star):
         direct: bool,
         quote_id: str = "",
         merged_count: int = 1,
+        extra_components: Optional[List[Any]] = None,
     ) -> None:
-        """准备重投递事件：不改写用户消息内容，合并文本通过 extra 注入。"""
+        """准备重投递事件：不改写文本，只补充更早消息的非文本组件。"""
         try:
             message_obj = getattr(event, "message_obj", None)
             if message_obj is not None and quote_id:
@@ -713,6 +723,32 @@ class PerceptionRouterPlugin(Star):
                         message_obj.message_id = str(quote_id)
                     except Exception:
                         logger.debug("[pulse-gate] 设置引用消息 id 失败", exc_info=True)
+
+            # 补充更早消息的非文本组件（图片、引用、文件等），不改写文本。
+            if (
+                message_obj is not None
+                and extra_components
+                and bool(self._cfg_bool("preserve_merged_components", True))
+            ):
+                try:
+                    current = list(getattr(message_obj, "message", None) or [])
+                    has_reply = any(isinstance(item, Reply) for item in current)
+                    seen = set()
+                    for item in current:
+                        seen.add(self._component_key(item))
+                    for item in extra_components:
+                        if isinstance(item, Plain):
+                            continue
+                        if isinstance(item, Reply) and has_reply:
+                            continue
+                        key = self._component_key(item)
+                        if key in seen:
+                            continue
+                        seen.add(key)
+                        current.append(item)
+                    message_obj.message = current
+                except Exception:
+                    logger.debug("[pulse-gate] 补充合并组件失败", exc_info=True)
 
             # 不改写 message_str / message_obj.message，避免破坏 prompt 缓存。
             # 合并内容在 on_llm_request 里作为临时 content part 注入。
@@ -925,7 +961,14 @@ class PerceptionRouterPlugin(Star):
                 )
                 return
 
-            self._rewrite_event(event, merged, direct, quote_id, len(records))
+            extra_components: List[Any] = []
+            for item in records[:-1]:
+                for component in item.components:
+                    if not isinstance(component, Plain):
+                        extra_components.append(component)
+            self._rewrite_event(
+                event, merged, direct, quote_id, len(records), extra_components
+            )
             await self._requeue_event(event)
             logger.info(
                 "[pulse-gate] HEARTBEAT REPLY | %d 条消息 | %s | %s",

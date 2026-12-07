@@ -211,5 +211,11 @@
     "description": "引用触发消息",
     "default": true,
     "hint": "合并回复时引用触发本轮对话的那条消息，避免引用到合并批次里的最后一条。"
+  },
+  "preserve_merged_components": {
+    "type": "bool",
+    "description": "保留更早消息的组件",
+    "default": true,
+    "hint": "合并批次里更早消息的图片、引用、文件等组件会追加到重投递事件中，文本仍然不改写。"
   }
 }
