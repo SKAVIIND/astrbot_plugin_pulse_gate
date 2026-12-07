@@ -67,6 +67,37 @@ DEFAULT_POLICY: Dict[str, Any] = {
 }
 
 
+CONFIG_SECTIONS: Dict[str, List[str]] = {
+    "basic": [
+        "enabled", "enforce", "debug", "group_mode", "private_mode",
+        "manage_private", "ignore_platforms", "group_whitelist", "ignore_commands",
+    ],
+    "perception": [
+        "bypass_direct_address", "bot_names", "bot_display_name", "policy_path",
+        "intent_min_score", "intent_min_margin", "target_min_score",
+        "target_min_margin", "allow_ambiguous_target", "context_limit",
+    ],
+    "heartbeat": [
+        "heartbeat_min_sec", "heartbeat_max_sec", "merge_separator",
+        "max_buffer_messages", "debounce_seconds", "cooldown_messages",
+        "cooldown_seconds", "budget_window_seconds", "max_replies",
+        "quote_trigger_message", "preserve_merged_components",
+    ],
+    "model": [
+        "use_model", "shadow_mode", "model_path", "reply_threshold",
+        "target_threshold",
+    ],
+    "judge": [
+        "enable_emb_judge", "enable_llm_judge", "judge_order", "judge_fallback",
+        "embedding_provider_id", "llm_judge_provider",
+        "llm_judge_history_messages", "llm_judge_persona",
+        "llm_judge_persona_max_chars", "llm_judge_timeout",
+        "llm_judge_threshold", "llm_shadow_mode",
+    ],
+    "review": ["review_enabled", "review_window", "review_flush_seconds"],
+}
+
+
 @dataclass
 class Record:
     message_id: str
@@ -161,6 +192,7 @@ class PerceptionRouterPlugin(Star):
     def __init__(self, context: Context, config: AstrBotConfig | None = None):
         super().__init__(context)
         self.config = config or {}
+        self._migrate_config()
         self.policy = self._load_policy()
         self.intent_labels = {
             "REPLY": list((self.policy.get("intent") or {}).get("reply_templates") or [])
@@ -205,10 +237,14 @@ class PerceptionRouterPlugin(Star):
                     options.append(pid)
             schema_path = Path(__file__).resolve().parent / "_conf_schema.json"
             data = json.loads(schema_path.read_text(encoding="utf-8"))
-            field = data.get("embedding_provider_id") or {}
+            judge = data.get("judge") or {}
+            items = judge.get("items") or {}
+            field = items.get("embedding_provider_id") or {}
             if field.get("options") != options:
                 field["options"] = options
-                data["embedding_provider_id"] = field
+                items["embedding_provider_id"] = field
+                judge["items"] = items
+                data["judge"] = judge
                 schema_path.write_text(
                     json.dumps(data, ensure_ascii=False, indent=2) + "\n",
                     encoding="utf-8",
@@ -426,9 +462,41 @@ class PerceptionRouterPlugin(Star):
             "recent_bot_speaks": recent_bot,
         }
 
+    def _migrate_config(self) -> None:
+        """把旧的扁平配置迁移到分级配置。"""
+        changed = False
+        for section, keys in CONFIG_SECTIONS.items():
+            block = self.config.get(section)
+            if not isinstance(block, dict):
+                block = {}
+                self.config[section] = block
+                changed = True
+            for key in keys:
+                if key not in self.config:
+                    continue
+                if key not in block:
+                    block[key] = self.config[key]
+                self.config.pop(key, None)
+                changed = True
+        if changed:
+            saver = getattr(self.config, "save_config", None)
+            if callable(saver):
+                try:
+                    saver()
+                except Exception:
+                    logger.debug("[pulse-gate] 保存分级配置失败", exc_info=True)
+
     def _cfg(self, key: str, default: Any = None) -> Any:
         try:
-            value = self.config.get(key, default)
+            if key in self.config:
+                value = self.config.get(key)
+            else:
+                value = None
+                for section in CONFIG_SECTIONS:
+                    block = self.config.get(section)
+                    if isinstance(block, dict) and key in block:
+                        value = block[key]
+                        break
         except Exception:
             return default
         return default if value is None else value

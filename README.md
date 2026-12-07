@@ -172,6 +172,16 @@ data/plugin_data/astrbot_plugin_pulse_gate/review.jsonl
 
 `review_window=5`、`review_flush_seconds=600` 可调。
 
+## 配置分组
+
+配置页现在分为：
+
+```text
+基础 / 感知 / 心跳合并 / 接话模型 / 判断器 / 人工检查
+```
+
+`embedding_provider_id` 的下拉选项由插件加载时自动写入 schema；如果页面还是输入框，刷新一次配置页。
+
 ## 判断优先级
 
 支持两种判断器，可单独开关、设置优先级和回退：
