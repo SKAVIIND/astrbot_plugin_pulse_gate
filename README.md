@@ -149,6 +149,16 @@ AstrBot WebUI → 插件 → 心跳感知。
 
 训练脚本和模型说明见 `training/README.md`。
 
+## 合并消息的注入方式
+
+防抖合并后**不改写** `event.message_str` 和 `message_obj.message`，避免破坏 prompt 缓存。
+
+- 原事件保持原样
+- 合并文本存在 `event.extra`
+- `on_llm_request` 时用 `TextPart(...).mark_as_temp()` 追加到 `req.extra_user_content_parts`
+- 只对多条消息的批次注入；单条消息不重复注入
+- 引用回复仍然指向触发消息
+
 ## 引用回复
 
 合并多条消息后，插件会把 `message_obj.message_id` 改成**触发本轮对话的那条消息**：

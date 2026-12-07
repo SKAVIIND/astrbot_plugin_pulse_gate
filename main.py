@@ -700,35 +700,26 @@ class PerceptionRouterPlugin(Star):
         event: AstrMessageEvent,
         merged: str,
         direct: bool,
-        extra_components: Optional[List[Any]] = None,
         quote_id: str = "",
+        merged_count: int = 1,
     ) -> None:
-        """把最新 event 改写成合并后的、可重新进入 Pipeline 的事件。"""
+        """准备重投递事件：不改写用户消息内容，合并文本通过 extra 注入。"""
         try:
-            event.message_str = merged
             message_obj = getattr(event, "message_obj", None)
-            if message_obj is not None:
+            if message_obj is not None and quote_id:
                 # 引用回复指向触发本轮对话的那条消息，避免合并后引用错人。
-                if quote_id and bool(self._cfg_bool("quote_trigger_message", True)):
+                if bool(self._cfg_bool("quote_trigger_message", True)):
                     try:
                         message_obj.message_id = str(quote_id)
                     except Exception:
                         logger.debug("[pulse-gate] 设置引用消息 id 失败", exc_info=True)
-                try:
-                    message_obj.message_str = merged
-                except Exception:
-                    pass
-                try:
-                    media = [
-                        item
-                        for item in (extra_components or [])
-                        if not isinstance(item, Plain)
-                    ]
-                    # 保留 Image / At / Reply 等非文本组件，让图片描述、
-                    # 表情包识别、引用链等后续插件仍然能看到原图/原消息。
-                    message_obj.message = [Plain(merged)] + media
-                except Exception:
-                    logger.warning("[pulse-gate] 替换 message_obj.message 失败")
+
+            # 不改写 message_str / message_obj.message，避免破坏 prompt 缓存。
+            # 合并内容在 on_llm_request 里作为临时 content part 注入。
+            if merged_count > 1 and merged:
+                event.set_extra("_heartbeat_merged_text", merged)
+            else:
+                event.set_extra("_heartbeat_merged_text", "")
 
             # 清除 stop_event 留下的状态。
             event.continue_event()
@@ -743,6 +734,29 @@ class PerceptionRouterPlugin(Star):
             setattr(event, "_heartbeat_merge_requeued", True)
         except Exception:
             logger.warning("[pulse-gate] 重写合并事件失败", exc_info=True)
+
+    @filter.on_llm_request()
+    async def inject_merged_text(self, event: AstrMessageEvent, req: Any):
+        """把合并的多条消息作为临时用户内容注入，不改写原事件。"""
+        merged = ""
+        try:
+            merged = str(event.get_extra("_heartbeat_merged_text") or "").strip()
+        except Exception:
+            merged = ""
+        if not merged:
+            return
+        try:
+            event.set_extra("_heartbeat_merged_text", "")
+        except Exception:
+            pass
+        try:
+            from astrbot.core.agent.message import TextPart
+
+            part = TextPart(text=f"[本轮合并消息]\n{merged}").mark_as_temp()
+            req.extra_user_content_parts.append(part)
+            logger.debug("[pulse-gate] 已注入合并消息 %d 字", len(merged))
+        except Exception:
+            logger.warning("[pulse-gate] 注入合并消息失败", exc_info=True)
 
     async def _requeue_event(self, event: AstrMessageEvent) -> None:
         """重新投递到 AstrBot 事件队列。"""
@@ -911,12 +925,7 @@ class PerceptionRouterPlugin(Star):
                 )
                 return
 
-            extra_components: List[Any] = []
-            for item in records:
-                for component in item.components:
-                    if not isinstance(component, Plain):
-                        extra_components.append(component)
-            self._rewrite_event(event, merged, direct, extra_components, quote_id)
+            self._rewrite_event(event, merged, direct, quote_id, len(records))
             await self._requeue_event(event)
             logger.info(
                 "[pulse-gate] HEARTBEAT REPLY | %d 条消息 | %s | %s",
