@@ -149,6 +149,36 @@ AstrBot WebUI → 插件 → 心跳感知。
 
 训练脚本和模型说明见 `training/README.md`。
 
+## 判断优先级
+
+支持两种判断器，可单独开关、设置优先级和回退：
+
+```json
+"enable_emb_judge": true,
+"enable_llm_judge": false,
+"judge_order": "emb_first",
+"judge_fallback": "emb",
+"llm_judge_provider": "",
+"llm_judge_threshold": 0.6,
+"llm_judge_timeout": 15,
+"llm_shadow_mode": true
+```
+
+| 模式 | 行为 |
+|---|---|
+| `emb_only` | 只用 embedding/BGE |
+| `emb_first` | 向量优先；向量拒绝时再问 LLM |
+| `llm_first` | LLM 优先；失败或拒绝时回退 |
+| `llm_only` | 只用 LLM |
+
+`judge_fallback`：
+
+- `emb`：回退向量判断
+- `ignore`：直接不回复
+- `reply`：直接放行
+
+`llm_shadow_mode=true` 时只记录 LLM 判断，不实际生效，适合先观察成本和准确率。
+
 ## 合并消息的注入方式
 
 防抖合并后**不改写** `event.message_str` 和 `message_obj.message`，避免破坏 prompt 缓存。

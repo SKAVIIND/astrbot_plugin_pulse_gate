@@ -810,14 +810,160 @@ class PerceptionRouterPlugin(Star):
             raise RuntimeError("找不到 AstrBot event_queue，无法重新投递")
         await queue.put(event)
 
+    def _judge_order(self) -> str:
+        order = str(self._cfg("judge_order", "emb_first") or "emb_first").strip().lower()
+        if order not in ("emb_only", "emb_first", "llm_first", "llm_only"):
+            order = "emb_first"
+        return order
+
+    async def _judge_llm(
+        self, event: AstrMessageEvent, merged: str, state: SessionState
+    ) -> Optional[Tuple[bool, str]]:
+        """让 LLM 判断要不要接话、是不是对 Bot 说。失败返回 None。"""
+        if not self._cfg_bool("enable_llm_judge", False):
+            return None
+        try:
+            provider_id = str(self._cfg("llm_judge_provider", "") or "").strip()
+            if not provider_id:
+                provider_id = await self.context.get_current_chat_provider_id(
+                    event.unified_msg_origin
+                )
+            history = list(state.history)[-5:-1]
+            lines = []
+            for item in history[-4:]:
+                speaker = "{BOT}" if item.is_bot else item.sender
+                text = self._normalize_for_model(item.text)
+                lines.append(f"{speaker}: {text}")
+            prompt = (
+                "最近消息：\n"
+                + ("\n".join(lines) if lines else "（无）")
+                + f"\n当前消息：\n{self._normalize_for_model(merged)}"
+            )
+            system = (
+                "你是群聊发言判断器。判断 Bot 是否应该回复当前消息，以及当前消息是否在对 Bot 说。"
+                "尽量少插话。只输出 JSON："
+                '{"reply":0或1,"target":"BOT|OTHER|GROUP","confidence":0到1}'
+            )
+            response = await asyncio.wait_for(
+                self.context.llm_generate(
+                    chat_provider_id=provider_id,
+                    prompt=prompt,
+                    system_prompt=system,
+                ),
+                timeout=float(self._cfg("llm_judge_timeout", 15) or 15),
+            )
+            content = str(getattr(response, "completion_text", "") or "")
+            match = re.search(r"\{.*\}", content, re.S)
+            if not match:
+                raise ValueError("no json")
+            data = json.loads(match.group(0))
+            reply_raw = data.get("reply", 0)
+            reply = bool(reply_raw) if isinstance(reply_raw, bool) else bool(int(reply_raw or 0))
+            target = str(data.get("target", "OTHER") or "OTHER").upper()
+            try:
+                confidence = float(data.get("confidence", 0.5))
+            except (TypeError, ValueError):
+                confidence = 0.5
+            threshold = self._cfg_float("llm_judge_threshold", 0.6)
+            allow = reply and target != "OTHER" and confidence >= threshold
+            logger.info(
+                "[pulse-gate] LLM JUDGE | reply=%s target=%s conf=%.2f | %s",
+                int(reply), target, confidence,
+                merged[:60].replace("\n", " / "),
+            )
+            if self._cfg_bool("llm_shadow_mode", True):
+                return None
+            return allow, f"llm reply={int(reply)} target={target} conf={confidence:.2f}"
+        except Exception as exc:
+            logger.warning("[pulse-gate] LLM 判断失败: %s", exc)
+            return None
+
+    def _apply_gate(
+        self,
+        decision: Tuple[bool, str],
+        state: SessionState,
+        records: List[Record],
+        direct: bool,
+    ) -> Tuple[bool, str]:
+        allow, reason = decision
+        if not allow:
+            return False, reason
+        gate_ok, gate_reason = self._gate(state, records[-1], direct)
+        if not gate_ok:
+            return False, f"gate: {gate_reason}"
+        return True, reason
+
     async def _evaluate_merged(
+        self,
+        event: AstrMessageEvent,
+        state: SessionState,
+        records: List[Record],
+        merged: str,
+        direct: bool,
+    ) -> Tuple[bool, str]:
+        """按配置的优先级组合 LLM / embedding 判断。"""
+        if direct and self._direct_bypass_enabled():
+            return True, "直接 @ / 引用回复 Bot，绕过判断"
+
+        order = self._judge_order()
+        emb_on = self._cfg_bool("enable_emb_judge", True)
+        llm_on = self._cfg_bool("enable_llm_judge", False)
+        fallback = str(self._cfg("judge_fallback", "emb") or "emb").strip().lower()
+
+        emb_result: Optional[Tuple[bool, str]] = None
+
+        async def emb() -> Tuple[bool, str]:
+            nonlocal emb_result
+            if emb_result is None:
+                emb_result = await self._evaluate_emb(state, records, merged, direct)
+            return emb_result
+
+        def fallback_result() -> Tuple[bool, str]:
+            if fallback == "reply":
+                return True, "judge fallback=reply"
+            return False, f"judge fallback={fallback or 'ignore'}"
+
+        if order == "emb_only":
+            return await emb() if emb_on else fallback_result()
+
+        if order == "emb_first":
+            if emb_on:
+                result = await emb()
+                if result[0]:
+                    return result
+                if llm_on:
+                    llm_result = await self._judge_llm(event, merged, state)
+                    if llm_result is not None:
+                        return self._apply_gate(llm_result, state, records, direct)
+                return result
+            if llm_on:
+                llm_result = await self._judge_llm(event, merged, state)
+                if llm_result is not None:
+                    return self._apply_gate(llm_result, state, records, direct)
+            return fallback_result()
+
+        # llm_first / llm_only
+        if llm_on:
+            llm_result = await self._judge_llm(event, merged, state)
+            if llm_result is not None:
+                result = self._apply_gate(llm_result, state, records, direct)
+                if result[0] or order == "llm_only" or fallback == "ignore":
+                    return result
+                if fallback == "emb" and emb_on:
+                    return await emb()
+                return result
+        if emb_on:
+            return await emb()
+        return fallback_result()
+
+    async def _evaluate_emb(
         self,
         state: SessionState,
         records: List[Record],
         merged: str,
         direct: bool,
     ) -> Tuple[bool, str]:
-        """对合并后的文本做一次 BGE 两层判断。"""
+        """原有的 embedding / BGE 判断路径。"""
         if direct and self._direct_bypass_enabled():
             return True, "直接 @ / 引用回复 Bot，绕过 BGE"
 
@@ -894,7 +1040,9 @@ class PerceptionRouterPlugin(Star):
         direct: bool,
     ) -> None:
         """perception 模式：不延迟，立即做一次 BGE 判断。"""
-        allow, reason = await self._evaluate_merged(state, [record], record.text, direct)
+        allow, reason = await self._evaluate_merged(
+            event, state, [record], record.text, direct
+        )
         state.pending.clear()
         if allow:
             if bool(self._cfg("enforce", False)):
@@ -953,7 +1101,7 @@ class PerceptionRouterPlugin(Star):
                 allow, reason = True, "heartbeat 模式，不做 BGE 判断"
             else:
                 allow, reason = await self._evaluate_merged(
-                    state, records, merged, direct
+                    event, state, records, merged, direct
                 )
             if not allow and bool(self._cfg("enforce", False)):
                 logger.info(

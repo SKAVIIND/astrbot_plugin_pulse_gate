@@ -217,5 +217,61 @@
     "description": "保留更早消息的组件",
     "default": true,
     "hint": "合并批次里更早消息的图片、引用、文件等组件会追加到重投递事件中，文本仍然不改写。"
+  },
+  "enable_emb_judge": {
+    "type": "bool",
+    "description": "启用 embedding/BGE 判断",
+    "default": true
+  },
+  "enable_llm_judge": {
+    "type": "bool",
+    "description": "启用 LLM 判断",
+    "default": false,
+    "hint": "每条需要判断的消息会额外调用一次 LLM，注意成本。"
+  },
+  "judge_order": {
+    "type": "string",
+    "description": "判断优先级",
+    "default": "emb_first",
+    "options": [
+      "emb_only",
+      "emb_first",
+      "llm_first",
+      "llm_only"
+    ],
+    "hint": "emb_only=只用向量；emb_first=向量优先、边界时问 LLM；llm_first=LLM 优先、失败回退向量；llm_only=只用 LLM。"
+  },
+  "judge_fallback": {
+    "type": "string",
+    "description": "判断失败时的回退",
+    "default": "emb",
+    "options": [
+      "emb",
+      "ignore",
+      "reply"
+    ],
+    "hint": "emb=回退向量判断；ignore=不回复；reply=直接放行。"
+  },
+  "llm_judge_provider": {
+    "type": "string",
+    "description": "LLM 判断 Provider ID",
+    "default": "",
+    "hint": "留空使用当前会话的聊天 Provider。"
+  },
+  "llm_judge_timeout": {
+    "type": "int",
+    "description": "LLM 判断超时（秒）",
+    "default": 15
+  },
+  "llm_judge_threshold": {
+    "type": "float",
+    "description": "LLM 置信度阈值",
+    "default": 0.6
+  },
+  "llm_shadow_mode": {
+    "type": "bool",
+    "description": "LLM 判断影子模式",
+    "default": true,
+    "hint": "只记录 LLM 判断，不实际生效；先观察再关闭。"
   }
 }
