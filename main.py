@@ -191,8 +191,35 @@ class PerceptionRouterPlugin(Star):
         self._judge_persona_cache: Dict[str, Tuple[float, str]] = {}
         self._review_path: Optional[Path] = None
 
+    def _refresh_embedding_options(self) -> None:
+        """把当前可用的 embedding provider 写入 schema，让 WebUI 显示下拉。"""
+        try:
+            providers = list(self.context.get_all_embedding_providers())
+            options = []
+            for provider in providers:
+                try:
+                    pid = str(provider.meta().id)
+                except Exception:
+                    continue
+                if pid and pid not in options:
+                    options.append(pid)
+            schema_path = Path(__file__).resolve().parent / "_conf_schema.json"
+            data = json.loads(schema_path.read_text(encoding="utf-8"))
+            field = data.get("embedding_provider_id") or {}
+            if field.get("options") != options:
+                field["options"] = options
+                data["embedding_provider_id"] = field
+                schema_path.write_text(
+                    json.dumps(data, ensure_ascii=False, indent=2) + "\n",
+                    encoding="utf-8",
+                )
+                logger.info("[pulse-gate] 已更新 embedding provider 下拉: %s", options)
+        except Exception:
+            logger.debug("[pulse-gate] 更新 embedding provider 下拉失败", exc_info=True)
+
     async def initialize(self):
         self._review_path = self._plugin_data_dir() / "review.jsonl"
+        self._refresh_embedding_options()
         self.embedding_provider = self._resolve_embedding_provider()
         if self.embedding_provider is not None:
             self.bge.set_provider(self.embedding_provider)
