@@ -1,8 +1,8 @@
 {
-  "basic": {
+  "runtime": {
     "type": "object",
-    "description": "基础",
-    "hint": "启停、平台、群聊/私聊模式和调试。",
+    "description": "基础与范围",
+    "hint": "总开关、生效范围和群/私聊模式。",
     "items": {
       "enabled": {
         "type": "bool",
@@ -15,11 +15,6 @@
         "description": "强制执行感知结果",
         "default": false,
         "hint": "开启：IGNORE 消息阻止默认 LLM，REPLY 消息放行。关闭：只观察和记录，不阻止任何回复。"
-      },
-      "debug": {
-        "type": "bool",
-        "description": "输出详细决策日志",
-        "default": true
       },
       "group_mode": {
         "type": "string",
@@ -45,22 +40,17 @@
         ],
         "hint": "私聊默认只做心跳合并；私聊目标天然是 Bot，不会因为没 @ 被忽略。"
       },
-      "manage_private": {
-        "type": "bool",
-        "description": "管理私聊消息",
-        "default": false
+      "group_whitelist": {
+        "type": "text",
+        "description": "群白名单",
+        "default": "",
+        "hint": "逗号或换行分隔群号；留空表示管理所有群。生产环境建议填写。"
       },
       "ignore_platforms": {
         "type": "text",
         "description": "不接管的平台",
         "default": "webchat",
         "hint": "逗号或换行分隔平台类型，例如 webchat（AstrBot WebUI 内置聊天）、aiocqhttp。留空表示接管所有平台。"
-      },
-      "group_whitelist": {
-        "type": "text",
-        "description": "群白名单",
-        "default": "",
-        "hint": "逗号或换行分隔群号；留空表示管理所有群。生产环境建议填写。"
       },
       "ignore_commands": {
         "type": "bool",
@@ -73,69 +63,38 @@
   "perception": {
     "type": "object",
     "description": "感知",
-    "hint": "意图/目标阈值、Bot 名称和策略文件。",
+    "hint": "Bot 身份、直接称呼绕过和目标不明确策略。",
     "items": {
-      "bypass_direct_address": {
-        "type": "bool",
-        "description": "直接 @ / 引用回复完全绕过感知层",
-        "default": true,
-        "hint": "开启后，直接 @bot 或引用回复 assistant 的消息不经过 BGE、debounce、冷却和预算，直接交给 AstrBot 回复。"
-      },
       "bot_names": {
         "type": "text",
         "description": "Bot 名称/别名",
         "default": "assistant,小助手",
         "hint": "逗号或换行分隔。用于识别 @、当面称呼和第三人称提及。"
       },
-      "policy_path": {
+      "bot_display_name": {
         "type": "string",
-        "description": "判断策略文件",
-        "default": "policy.json",
-        "hint": "相对插件目录，或绝对路径。可以由 nodebot 的教师模型生成后复制过来。"
+        "description": "Bot 显示名",
+        "default": "assistant",
+        "hint": "用于日志和模型里的 {BOT} 归一化，建议与 bot_names 一致。"
       },
-      "intent_min_score": {
-        "type": "float",
-        "description": "第一层最低分",
-        "default": 0.45
-      },
-      "intent_min_margin": {
-        "type": "float",
-        "description": "第一层最低分差",
-        "default": 0.05
-      },
-      "target_min_score": {
-        "type": "float",
-        "description": "第二层最低分",
-        "default": 0.55
-      },
-      "target_min_margin": {
-        "type": "float",
-        "description": "第二层最低分差",
-        "default": 0.03
+      "bypass_direct_address": {
+        "type": "bool",
+        "description": "直接 @ / 引用回复完全绕过感知层",
+        "default": true,
+        "hint": "开启后，直接 @bot 或引用回复 assistant 的消息不经过 BGE、debounce、冷却和预算，直接交给 AstrBot 回复。"
       },
       "allow_ambiguous_target": {
         "type": "bool",
         "description": "允许目标不明确时由 BGE 决定",
         "default": false,
         "hint": "默认关闭。关闭后，只有 @、引用回复、当面称呼、近期 Bot 发言回指才回复；避免历史提过一次 Bot 后反复激活。"
-      },
-      "context_limit": {
-        "type": "int",
-        "description": "BGE 上下文条数",
-        "default": 10
-      },
-      "bot_display_name": {
-        "type": "string",
-        "description": "Bot 显示名",
-        "default": "assistant",
-        "hint": "用于日志和模型里的 {BOT} 归一化，建议与 bot_names 一致。"
       }
     }
   },
   "heartbeat": {
     "type": "object",
-    "description": "心跳合并",
-    "hint": "随机延迟、消息合并、冷却和预算。",
+    "description": "心跳与回复",
+    "hint": "延迟合并、冷却预算、引用和组件保留。",
     "items": {
       "heartbeat_min_sec": {
         "type": "float",
@@ -149,22 +108,16 @@
         "default": 8.0,
         "hint": "连续消息会取消旧倒计时并重新随机计时。"
       },
-      "merge_separator": {
-        "type": "string",
-        "description": "合并消息分隔符",
-        "default": "\n",
-        "hint": "默认每条消息一行，格式为“昵称: 内容”。"
-      },
       "max_buffer_messages": {
         "type": "int",
         "description": "单次最多合并消息数",
         "default": 20
       },
-      "debounce_seconds": {
-        "type": "float",
-        "description": "消息防抖（秒）",
-        "default": 1.2,
-        "hint": "短时间连续消息只让最新一条进入决策；0 表示关闭。"
+      "merge_separator": {
+        "type": "string",
+        "description": "合并消息分隔符",
+        "default": "\n",
+        "hint": "默认每条消息一行，格式为“昵称: 内容”。"
       },
       "cooldown_messages": {
         "type": "int",
@@ -200,45 +153,10 @@
       }
     }
   },
-  "model": {
+  "order": {
     "type": "object",
-    "description": "接话模型",
-    "hint": "训练模型开关、路径、影子模式和阈值。",
-    "items": {
-      "use_model": {
-        "type": "bool",
-        "description": "启用意念模型",
-        "default": true,
-        "hint": "使用训练好的意图/目标模型替代模板相似度判断。"
-      },
-      "shadow_mode": {
-        "type": "bool",
-        "description": "影子模式",
-        "default": true,
-        "hint": "只记录模型概率，不实际拦截；观察一段时间后再关闭。"
-      },
-      "model_path": {
-        "type": "string",
-        "description": "模型路径",
-        "default": "training/model.json"
-      },
-      "reply_threshold": {
-        "type": "float",
-        "description": "接话概率阈值",
-        "default": 0.5,
-        "hint": "模型输出 0-1，越高越少接话。"
-      },
-      "target_threshold": {
-        "type": "float",
-        "description": "目标为 Bot 的概率阈值",
-        "default": 0.4
-      }
-    }
-  },
-  "judge": {
-    "type": "object",
-    "description": "判断器",
-    "hint": "Embedding/LLM 判断优先级、Provider 和人格追注。",
+    "description": "判断顺序",
+    "hint": "Embedding / LLM 判断器的开关、优先级和回退。",
     "items": {
       "enable_emb_judge": {
         "type": "bool",
@@ -273,13 +191,81 @@
           "reply"
         ],
         "hint": "emb=回退向量判断；ignore=不回复；reply=直接放行。"
-      },
+      }
+    }
+  },
+  "vector": {
+    "type": "object",
+    "description": "向量判断",
+    "hint": "Embedding provider、训练模型、阈值和模板回退。",
+    "items": {
       "embedding_provider_id": {
         "type": "string",
         "description": "Embedding Provider ID",
         "default": "",
         "hint": "选择 AstrBot 的 embedding provider；留空使用第一个可用 provider。插件加载时会自动列出当前可用 ID。"
       },
+      "use_model": {
+        "type": "bool",
+        "description": "启用意念模型",
+        "default": true,
+        "hint": "使用训练好的意图/目标模型替代模板相似度判断。"
+      },
+      "shadow_mode": {
+        "type": "bool",
+        "description": "影子模式",
+        "default": true,
+        "hint": "只记录模型概率，不实际拦截；观察一段时间后再关闭。"
+      },
+      "model_path": {
+        "type": "string",
+        "description": "模型路径",
+        "default": "training/model.json"
+      },
+      "reply_threshold": {
+        "type": "float",
+        "description": "接话概率阈值",
+        "default": 0.5,
+        "hint": "模型输出 0-1，越高越少接话。"
+      },
+      "target_threshold": {
+        "type": "float",
+        "description": "目标为 Bot 的概率阈值",
+        "default": 0.4
+      },
+      "policy_path": {
+        "type": "string",
+        "description": "判断策略文件",
+        "default": "policy.json",
+        "hint": "相对插件目录，或绝对路径。可以由 nodebot 的教师模型生成后复制过来。"
+      },
+      "intent_min_score": {
+        "type": "float",
+        "description": "第一层最低分",
+        "default": 0.45
+      },
+      "intent_min_margin": {
+        "type": "float",
+        "description": "第一层最低分差",
+        "default": 0.05
+      },
+      "target_min_score": {
+        "type": "float",
+        "description": "第二层最低分",
+        "default": 0.55
+      },
+      "target_min_margin": {
+        "type": "float",
+        "description": "第二层最低分差",
+        "default": 0.03
+      }
+    }
+  },
+  "llm": {
+    "type": "object",
+    "description": "LLM 判断",
+    "hint": "LLM 判断 Provider、上下文、人格和阈值。",
+    "items": {
       "llm_judge_provider": {
         "type": "string",
         "description": "LLM 判断 Provider ID",
@@ -302,15 +288,15 @@
         "description": "追注人格字数上限",
         "default": 1200
       },
-      "llm_judge_timeout": {
-        "type": "int",
-        "description": "LLM 判断超时（秒）",
-        "default": 15
-      },
       "llm_judge_threshold": {
         "type": "float",
         "description": "LLM 置信度阈值",
         "default": 0.6
+      },
+      "llm_judge_timeout": {
+        "type": "int",
+        "description": "LLM 判断超时（秒）",
+        "default": 15
       },
       "llm_shadow_mode": {
         "type": "bool",
@@ -322,9 +308,14 @@
   },
   "review": {
     "type": "object",
-    "description": "人工检查",
-    "hint": "判断记录和前后文聚合。",
+    "description": "调试与人工检查",
+    "hint": "debug、判断记录和前后文聚合。",
     "items": {
+      "debug": {
+        "type": "bool",
+        "description": "输出详细决策日志",
+        "default": true
+      },
       "review_enabled": {
         "type": "bool",
         "description": "记录判断与对话上下文",

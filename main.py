@@ -68,35 +68,39 @@ DEFAULT_POLICY: Dict[str, Any] = {
 
 
 CONFIG_SECTIONS: Dict[str, List[str]] = {
-    "basic": [
-        "enabled", "enforce", "debug", "group_mode", "private_mode",
-        "manage_private", "ignore_platforms", "group_whitelist", "ignore_commands",
+    "runtime": [
+        "enabled", "enforce", "group_mode", "private_mode",
+        "group_whitelist", "ignore_platforms", "ignore_commands",
     ],
     "perception": [
-        "bypass_direct_address", "bot_names", "bot_display_name", "policy_path",
-        "intent_min_score", "intent_min_margin", "target_min_score",
-        "target_min_margin", "allow_ambiguous_target", "context_limit",
+        "bot_names", "bot_display_name", "bypass_direct_address",
+        "allow_ambiguous_target",
     ],
     "heartbeat": [
-        "heartbeat_min_sec", "heartbeat_max_sec", "merge_separator",
-        "max_buffer_messages", "debounce_seconds", "cooldown_messages",
-        "cooldown_seconds", "budget_window_seconds", "max_replies",
-        "quote_trigger_message", "preserve_merged_components",
+        "heartbeat_min_sec", "heartbeat_max_sec", "max_buffer_messages",
+        "merge_separator", "cooldown_messages", "cooldown_seconds",
+        "budget_window_seconds", "max_replies", "quote_trigger_message",
+        "preserve_merged_components",
     ],
-    "model": [
-        "use_model", "shadow_mode", "model_path", "reply_threshold",
-        "target_threshold",
-    ],
-    "judge": [
+    "order": [
         "enable_emb_judge", "enable_llm_judge", "judge_order", "judge_fallback",
-        "embedding_provider_id", "llm_judge_provider",
-        "llm_judge_history_messages", "llm_judge_persona",
-        "llm_judge_persona_max_chars", "llm_judge_timeout",
-        "llm_judge_threshold", "llm_shadow_mode",
     ],
-    "review": ["review_enabled", "review_window", "review_flush_seconds"],
+    "vector": [
+        "embedding_provider_id", "use_model", "shadow_mode", "model_path",
+        "reply_threshold", "target_threshold", "policy_path",
+        "intent_min_score", "intent_min_margin", "target_min_score",
+        "target_min_margin",
+    ],
+    "llm": [
+        "llm_judge_provider", "llm_judge_history_messages", "llm_judge_persona",
+        "llm_judge_persona_max_chars", "llm_judge_threshold",
+        "llm_judge_timeout", "llm_shadow_mode",
+    ],
+    "review": [
+        "debug", "review_enabled", "review_window", "review_flush_seconds",
+    ],
 }
-
+CONFIG_BACKUP_NAME = "config_backup.json"
 
 @dataclass
 class Record:
@@ -237,14 +241,14 @@ class PerceptionRouterPlugin(Star):
                     options.append(pid)
             schema_path = Path(__file__).resolve().parent / "_conf_schema.json"
             data = json.loads(schema_path.read_text(encoding="utf-8"))
-            judge = data.get("judge") or {}
-            items = judge.get("items") or {}
+            vector = data.get("vector") or {}
+            items = vector.get("items") or {}
             field = items.get("embedding_provider_id") or {}
             if field.get("options") != options:
                 field["options"] = options
                 items["embedding_provider_id"] = field
-                judge["items"] = items
-                data["judge"] = judge
+                vector["items"] = items
+                data["vector"] = vector
                 schema_path.write_text(
                     json.dumps(data, ensure_ascii=False, indent=2) + "\n",
                     encoding="utf-8",
@@ -462,8 +466,30 @@ class PerceptionRouterPlugin(Star):
             "recent_bot_speaks": recent_bot,
         }
 
+    def _load_config_backup(self) -> Dict[str, Any]:
+        try:
+            path = self._plugin_data_dir() / CONFIG_BACKUP_NAME
+            if path.exists():
+                data = json.loads(path.read_text(encoding="utf-8"))
+                return data if isinstance(data, dict) else {}
+        except Exception:
+            logger.debug("[pulse-gate] 读取配置备份失败", exc_info=True)
+        return {}
+
+    @staticmethod
+    def _find_in_dict(data: Dict[str, Any], key: str) -> Tuple[bool, Any]:
+        if not isinstance(data, dict):
+            return False, None
+        if key in data:
+            return True, data[key]
+        for value in data.values():
+            if isinstance(value, dict) and key in value:
+                return True, value[key]
+        return False, None
+
     def _migrate_config(self) -> None:
-        """把旧的扁平配置迁移到分级配置。"""
+        """把旧扁平/旧分板块配置迁移到新的 7 个板块。"""
+        backup = self._load_config_backup()
         changed = False
         for section, keys in CONFIG_SECTIONS.items():
             block = self.config.get(section)
@@ -472,19 +498,29 @@ class PerceptionRouterPlugin(Star):
                 self.config[section] = block
                 changed = True
             for key in keys:
-                if key not in self.config:
-                    continue
-                if key not in block:
-                    block[key] = self.config[key]
+                found, value = self._find_in_dict(backup, key)
+                if not found:
+                    found, value = self._find_in_dict(self.config, key)
+                if found:
+                    block[key] = value
+                    changed = True
                 self.config.pop(key, None)
-                changed = True
-        if changed:
-            saver = getattr(self.config, "save_config", None)
-            if callable(saver):
-                try:
-                    saver()
-                except Exception:
-                    logger.debug("[pulse-gate] 保存分级配置失败", exc_info=True)
+        if not changed:
+            return
+        saver = getattr(self.config, "save_config", None)
+        saved = True
+        if callable(saver):
+            try:
+                saver()
+            except Exception:
+                saved = False
+                logger.debug("[pulse-gate] 保存分级配置失败", exc_info=True)
+        if saved and backup:
+            try:
+                (self._plugin_data_dir() / CONFIG_BACKUP_NAME).unlink(missing_ok=True)
+                logger.info("[pulse-gate] 配置已迁移到新板块")
+            except Exception:
+                logger.debug("[pulse-gate] 删除配置备份失败", exc_info=True)
 
     def _cfg(self, key: str, default: Any = None) -> Any:
         try:
