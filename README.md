@@ -149,6 +149,29 @@ AstrBot WebUI → 插件 → 心跳感知。
 
 训练脚本和模型说明见 `training/README.md`。
 
+## Provider 与人工检查
+
+- `llm_judge_provider`：AstrBot 原生 Provider 下拉（留空用当前会话）
+- `embedding_provider_id`：AstrBot 原生 Embedding Provider 下拉（留空仍用 `bge_endpoint`）
+- `llm_judge_history_messages`：LLM 判断带多少条上下文
+- `llm_judge_persona`：判断请求是否追注当前人格
+- `llm_judge_persona_max_chars`：追注人格字数上限
+
+人工检查日志写入：
+
+```text
+data/plugin_data/astrbot_plugin_pulse_gate/review.jsonl
+```
+
+每条记录包含：
+
+```text
+决策（REPLY/IGNORE）、原因、合并文本
+前后各 review_window 条消息
+```
+
+`review_window=5`、`review_flush_seconds=600` 可调。
+
 ## 判断优先级
 
 支持两种判断器，可单独开关、设置优先级和回退：

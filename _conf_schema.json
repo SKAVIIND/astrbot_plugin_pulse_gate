@@ -256,7 +256,8 @@
     "type": "string",
     "description": "LLM 判断 Provider ID",
     "default": "",
-    "hint": "留空使用当前会话的聊天 Provider。"
+    "hint": "留空使用当前会话的聊天 Provider。",
+    "_special": "select_provider"
   },
   "llm_judge_timeout": {
     "type": "int",
@@ -273,5 +274,42 @@
     "description": "LLM 判断影子模式",
     "default": true,
     "hint": "只记录 LLM 判断，不实际生效；先观察再关闭。"
+  },
+  "embedding_provider_id": {
+    "type": "string",
+    "description": "Embedding Provider ID",
+    "default": "",
+    "hint": "留空使用下方 bge_endpoint；选择后使用 AstrBot 原生 embedding provider。",
+    "_special": "select_provider:embedding"
+  },
+  "llm_judge_history_messages": {
+    "type": "int",
+    "description": "LLM 判断上下文条数",
+    "default": 4
+  },
+  "llm_judge_persona": {
+    "type": "bool",
+    "description": "LLM 判断时追注人格",
+    "default": true
+  },
+  "llm_judge_persona_max_chars": {
+    "type": "int",
+    "description": "追注人格字数上限",
+    "default": 1200
+  },
+  "review_enabled": {
+    "type": "bool",
+    "description": "记录判断与对话上下文",
+    "default": true
+  },
+  "review_window": {
+    "type": "int",
+    "description": "人工检查前后消息条数",
+    "default": 5
+  },
+  "review_flush_seconds": {
+    "type": "int",
+    "description": "未凑满时最长等待秒数",
+    "default": 600
   }
 }

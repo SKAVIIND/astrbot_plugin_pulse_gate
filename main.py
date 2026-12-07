@@ -28,7 +28,7 @@ import requests
 from astrbot.api import AstrBotConfig, logger
 from astrbot.api.event import AstrMessageEvent, filter
 from astrbot.api.message_components import At, Image, Plain, Reply
-from astrbot.api.star import Context, Star
+from astrbot.api.star import Context, Star, StarTools
 
 from .pulse_model import PulseModel, normalize_bot_mentions
 
@@ -101,6 +101,8 @@ class SessionState:
     merge_quote_id: str = ""
     merge_mode: str = "both"
     seen_ids: Deque[str] = field(default_factory=lambda: deque(maxlen=100))
+    timeline: Deque[Dict[str, Any]] = field(default_factory=lambda: deque(maxlen=80))
+    pending_reviews: List[Dict[str, Any]] = field(default_factory=list)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
@@ -111,13 +113,26 @@ class BgeClient:
         self.timeout = timeout
         self._cache: Dict[str, List[float]] = {}
         self._lock: Optional[asyncio.Lock] = None
+        self.provider = None
+
+    def set_provider(self, provider) -> None:
+        self.provider = provider
 
     async def embed_async(self, texts: List[str]) -> List[List[float]]:
-        """异步入口：把同步 requests 调用放到线程池，避免阻塞事件循环。"""
+        """优先使用 AstrBot 原生 embedding provider，否则走同步 HTTP 线程池。"""
+        if not texts:
+            return []
         if self._lock is None:
             self._lock = asyncio.Lock()
         async with self._lock:
-            return await asyncio.to_thread(self.embed, texts)
+            if self.provider is None:
+                return await asyncio.to_thread(self.embed, texts)
+            pending = [text for text in texts if text not in self._cache]
+            if pending:
+                vectors = await self.provider.get_embeddings(pending)
+                for text, vector in zip(pending, vectors):
+                    self._cache[text] = list(vector)
+            return [self._cache[text] for text in texts]
 
     def embed(self, texts: List[str]) -> List[List[float]]:
         if not texts:
@@ -203,11 +218,25 @@ class PerceptionRouterPlugin(Star):
         self.sessions: Dict[str, SessionState] = {}
         self.bge_ready = False
         self.model: Optional[PulseModel] = None
+        self.embedding_provider = None
+        self._judge_persona_cache: Dict[str, Tuple[float, str]] = {}
+        self._review_path: Optional[Path] = None
 
     async def initialize(self):
+        self._review_path = self._plugin_data_dir() / "review.jsonl"
+        self.embedding_provider = self._resolve_embedding_provider()
+        if self.embedding_provider is not None:
+            self.bge.set_provider(self.embedding_provider)
+            try:
+                logger.info(
+                    "[pulse-gate] 使用 AstrBot embedding provider: %s (dim=%s)",
+                    self.embedding_provider.meta().id,
+                    self.embedding_provider.get_dim(),
+                )
+            except Exception:
+                logger.info("[pulse-gate] 使用 AstrBot embedding provider")
         try:
-            await asyncio.to_thread(
-                self.bge.embed,
+            await self.bge.embed_async(
                 self.intent_labels["REPLY"]
                 + self.intent_labels["IGNORE"]
                 + self.target_labels["TO_BOT"]
@@ -223,6 +252,96 @@ class PerceptionRouterPlugin(Star):
             logger.warning("[pulse-gate] BGE 预热失败，将按需重试: %s", exc)
         self._load_model()
 
+    @staticmethod
+    def _plugin_data_dir() -> Path:
+        try:
+            from astrbot.core.utils.astrbot_path import get_astrbot_data_path
+
+            base = Path(get_astrbot_data_path())
+        except Exception:
+            base = Path.home() / ".astrbot" / "data"
+        path = base / "plugin_data" / "astrbot_plugin_pulse_gate"
+        path.mkdir(parents=True, exist_ok=True)
+        return path
+
+    def _track_message(self, state: SessionState, record: Record) -> None:
+        if not self._cfg_bool("review_enabled", True):
+            return
+        entry = {
+            "time": round(record.timestamp, 3),
+            "sender": record.sender,
+            "text": record.text,
+            "is_bot": record.is_bot,
+        }
+        state.timeline.append(entry)
+        window = max(0, int(self._cfg("review_window", 5) or 0))
+        flush_seconds = max(30, int(self._cfg("review_flush_seconds", 600) or 600))
+        now = time.time()
+        keep = []
+        for item in state.pending_reviews:
+            if window <= 0:
+                self._write_review(item)
+                continue
+            item["after"].append(entry)
+            if len(item["after"]) >= window or now - item["time"] >= flush_seconds:
+                self._write_review(item)
+            else:
+                keep.append(item)
+        state.pending_reviews = keep
+
+    def _record_review(
+        self,
+        state: SessionState,
+        umo: str,
+        merged: str,
+        allow: bool,
+        reason: str,
+    ) -> None:
+        if not self._cfg_bool("review_enabled", True):
+            return
+        window = max(0, int(self._cfg("review_window", 5) or 0))
+        before = list(state.timeline)[-(window + 1):-1] if window else []
+        item = {
+            "time": time.time(),
+            "umo": umo,
+            "decision": "REPLY" if allow else "IGNORE",
+            "reason": reason,
+            "merged": merged,
+            "before": before,
+            "after": [],
+        }
+        if window <= 0:
+            self._write_review(item)
+        else:
+            state.pending_reviews.append(item)
+
+    def _write_review(self, item: Dict[str, Any]) -> None:
+        if self._review_path is None:
+            return
+        try:
+            with self._review_path.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(item, ensure_ascii=False) + "\n")
+        except Exception:
+            logger.debug("[pulse-gate] 写入 review 失败", exc_info=True)
+
+    def _flush_reviews(self, state: SessionState) -> None:
+        for item in state.pending_reviews:
+            self._write_review(item)
+        state.pending_reviews.clear()
+
+    def _resolve_embedding_provider(self):
+        provider_id = str(self._cfg("embedding_provider_id", "") or "").strip()
+        if not provider_id:
+            return None
+        try:
+            for provider in self.context.get_all_embedding_providers():
+                if provider.meta().id == provider_id:
+                    return provider
+        except Exception:
+            logger.warning("[pulse-gate] 查找 embedding provider 失败", exc_info=True)
+        logger.warning("[pulse-gate] 未找到 embedding provider: %s", provider_id)
+        return None
+
     def _load_model(self) -> None:
         if not self._cfg_bool("use_model", True):
             logger.info("[pulse-gate] 模型已关闭（use_model=false）")
@@ -232,6 +351,19 @@ class PerceptionRouterPlugin(Star):
         if not path.is_absolute():
             path = Path(__file__).resolve().parent / path
         self.model = PulseModel.load(path)
+        provider = getattr(self, "embedding_provider", None)
+        if self.model is not None and provider is not None:
+            try:
+                dim = int(provider.get_dim())
+            except Exception:
+                dim = 0
+            if dim and dim != self.model.embedding_dim:
+                logger.warning(
+                    "[pulse-gate] embedding provider 维度 %s 与模型 %s 不一致，模型已禁用",
+                    dim,
+                    self.model.embedding_dim,
+                )
+                self.model = None
         if self.model is None:
             logger.warning("[pulse-gate] 模型加载失败或不存在: %s", path)
         else:
@@ -526,15 +658,15 @@ class PerceptionRouterPlugin(Star):
         if not text:
             return
         state = self._session(event)
-        state.history.append(
-            Record(
-                message_id=str(getattr(event.message_obj, "message_id", "") or ""),
-                sender=str(self._cfg("bot_display_name", "assistant")),
-                user_id=str(event.get_self_id() or ""),
-                text=text,
-                is_bot=True,
-            )
+        record = Record(
+            message_id=str(getattr(event.message_obj, "message_id", "") or ""),
+            sender=str(self._cfg("bot_display_name", "assistant")),
+            user_id=str(event.get_self_id() or ""),
+            text=text,
+            is_bot=True,
         )
+        state.history.append(record)
+        self._track_message(state, record)
 
     def _infer_target(
         self, record: Record, history: Deque[Record]
@@ -816,6 +948,37 @@ class PerceptionRouterPlugin(Star):
             order = "emb_first"
         return order
 
+    async def _judge_persona(self, event: AstrMessageEvent) -> str:
+        if not self._cfg_bool("llm_judge_persona", True):
+            return ""
+        umo = str(getattr(event, "unified_msg_origin", "") or "")
+        now = time.time()
+        cached = self._judge_persona_cache.get(umo)
+        if cached and now - cached[0] < 300:
+            return cached[1]
+        text = ""
+        try:
+            pm = getattr(self.context, "persona_manager", None)
+            if pm is not None:
+                platform_name = event.get_platform_name()
+                result = await pm.resolve_selected_persona(
+                    umo=umo,
+                    conversation_persona_id=None,
+                    platform_name=platform_name,
+                )
+                persona = result[1] if isinstance(result, (tuple, list)) and len(result) >= 2 else None
+                if isinstance(persona, dict):
+                    text = str(persona.get("prompt") or "").strip()
+                elif persona is not None:
+                    text = str(getattr(persona, "prompt", "") or "").strip()
+        except Exception:
+            logger.debug("[pulse-gate] 读取判断人格失败", exc_info=True)
+        limit = max(0, int(self._cfg("llm_judge_persona_max_chars", 1200) or 0))
+        if limit and len(text) > limit:
+            text = text[:limit]
+        self._judge_persona_cache[umo] = (now, text)
+        return text
+
     async def _judge_llm(
         self, event: AstrMessageEvent, merged: str, state: SessionState
     ) -> Optional[Tuple[bool, str]]:
@@ -828,7 +991,8 @@ class PerceptionRouterPlugin(Star):
                 provider_id = await self.context.get_current_chat_provider_id(
                     event.unified_msg_origin
                 )
-            history = list(state.history)[-5:-1]
+            count = max(0, int(self._cfg("llm_judge_history_messages", 4) or 4))
+            history = list(state.history)[-(count + 1):-1] if count else []
             lines = []
             for item in history[-4:]:
                 speaker = "{BOT}" if item.is_bot else item.sender
@@ -844,6 +1008,9 @@ class PerceptionRouterPlugin(Star):
                 "尽量少插话。只输出 JSON："
                 '{"reply":0或1,"target":"BOT|OTHER|GROUP","confidence":0到1}'
             )
+            persona = await self._judge_persona(event)
+            if persona:
+                system += f"\n\n# Bot 人格\n{persona}"
             response = await asyncio.wait_for(
                 self.context.llm_generate(
                     chat_provider_id=provider_id,
@@ -1043,6 +1210,9 @@ class PerceptionRouterPlugin(Star):
         allow, reason = await self._evaluate_merged(
             event, state, [record], record.text, direct
         )
+        self._record_review(
+            state, event.unified_msg_origin, record.text, allow, reason
+        )
         state.pending.clear()
         if allow:
             if bool(self._cfg("enforce", False)):
@@ -1103,6 +1273,7 @@ class PerceptionRouterPlugin(Star):
                 allow, reason = await self._evaluate_merged(
                     event, state, records, merged, direct
                 )
+            self._record_review(state, umo, merged, allow, reason)
             if not allow and bool(self._cfg("enforce", False)):
                 logger.info(
                     "[pulse-gate] HEARTBEAT IGNORE | %s | %s", merged, reason
@@ -1200,6 +1371,7 @@ class PerceptionRouterPlugin(Star):
             reply_to_other,
             reply_sender,
         )
+        self._track_message(state, record)
         direct = (
             mentions_bot
             or reply_to_bot
