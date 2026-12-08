@@ -170,7 +170,7 @@
           "llm",
           "emb"
         ],
-        "hint": "原生多选。emb=向量/本地模型；llm=AstrBot LLM 判断；judge=外部 Judge（Jev System One）。选中顺序作为优先级；取消勾选即关闭。",
+        "hint": "原生多选。emb=向量/本地模型；llm=AstrBot LLM 判断；judge=外部 Judge（Jev System One）。按点击顺序作为优先级；取消勾选即关闭，想调整顺序可取消后按新顺序重选。",
         "labels": [
           "向量/本地模型 emb",
           "AstrBot LLM 判断",
