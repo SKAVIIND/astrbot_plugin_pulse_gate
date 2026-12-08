@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import math
 import random
@@ -82,8 +83,14 @@ CONFIG_SECTIONS: Dict[str, List[str]] = {
         "budget_window_seconds", "max_replies", "quote_trigger_message",
         "preserve_merged_components",
     ],
-    "order": [
-        "enable_emb_judge", "enable_llm_judge", "judge_order", "judge_fallback",
+    "decision": [
+        "decision_chain", "decision_strategy", "decision_fallback",
+    ],
+    "judge": [
+        "judge_endpoint", "judge_proxy", "judge_api_key", "judge_model",
+        "judge_threshold", "judge_timeout", "judge_context_size",
+        "judge_persona", "judge_persona_max_chars", "judge_shadow_mode",
+        "judge_cache_ttl",
     ],
     "vector": [
         "embedding_provider_id", "use_model", "shadow_mode", "model_path",
@@ -225,6 +232,7 @@ class PerceptionRouterPlugin(Star):
         self.model: Optional[PulseModel] = None
         self.embedding_provider = None
         self._judge_persona_cache: Dict[str, Tuple[float, str]] = {}
+        self._external_judge_cache: Dict[str, Tuple[float, float, int]] = {}
         self._review_path: Optional[Path] = None
 
     def _refresh_embedding_options(self) -> None:
@@ -491,8 +499,41 @@ class PerceptionRouterPlugin(Star):
                 return True, value[key]
         return False, None
 
+    @staticmethod
+    def _as_bool(value: Any, default: bool = False) -> bool:
+        if isinstance(value, str):
+            text = value.strip().lower()
+            if text in ("1", "true", "yes", "on", "是", "开"):
+                return True
+            if text in ("0", "false", "no", "off", "否", "关"):
+                return False
+            return default
+        return default if value is None else bool(value)
+
+    def _derive_legacy_decision(self, data: Dict[str, Any]) -> Tuple[List[str], str]:
+        """把旧版的 enable_emb_judge / judge_order 迁移成 decision_chain。"""
+        def get(key: str, default: Any) -> Any:
+            found, value = self._find_in_dict(data, key)
+            return value if found else default
+
+        order = str(get("judge_order", "emb_first") or "emb_first").strip().lower()
+        emb_on = self._as_bool(get("enable_emb_judge", True), True)
+        llm_on = self._as_bool(get("enable_llm_judge", False), False)
+        if order == "emb_only":
+            chain = ["emb"] if emb_on else []
+        elif order == "llm_only":
+            chain = ["llm"] if llm_on else []
+        elif order == "llm_first":
+            chain = (["llm"] if llm_on else []) + (["emb"] if emb_on else [])
+        else:
+            chain = (["emb"] if emb_on else []) + (["llm"] if llm_on else [])
+        fallback = str(get("judge_fallback", "ignore") or "ignore").strip().lower()
+        if fallback == "emb" and emb_on and "emb" not in chain:
+            chain.append("emb")
+        return chain, ("reply" if fallback == "reply" else "ignore")
+
     def _migrate_config(self) -> None:
-        """把旧扁平/旧分板块配置迁移到新的 7 个板块。"""
+        """把旧扁平/旧分板块配置迁移到新的板块结构。"""
         backup = self._load_config_backup()
         changed = False
         for section, keys in CONFIG_SECTIONS.items():
@@ -509,6 +550,45 @@ class PerceptionRouterPlugin(Star):
                     block[key] = value
                     changed = True
                 self.config.pop(key, None)
+
+        # 旧版 order 配置 -> decision_chain。
+        legacy_keys = ("enable_emb_judge", "enable_llm_judge", "judge_order", "judge_fallback")
+        backup_has_chain = self._find_in_dict(backup, "decision_chain")[0]
+        backup_has_legacy = any(
+            self._find_in_dict(backup, key)[0] for key in legacy_keys
+        )
+        current_has_chain = self._find_in_dict(self.config, "decision_chain")[0]
+        current_has_legacy = any(
+            self._find_in_dict(self.config, key)[0] for key in legacy_keys
+        )
+        if (backup_has_legacy and not backup_has_chain) or (
+            not backup_has_legacy
+            and not backup_has_chain
+            and not current_has_chain
+            and current_has_legacy
+        ):
+            legacy_chain, legacy_fallback = self._derive_legacy_decision(
+                backup if backup_has_legacy else self.config
+            )
+            if legacy_chain:
+                decision = self.config.setdefault("decision", {})
+                decision["decision_chain"] = legacy_chain
+                decision.setdefault("decision_fallback", legacy_fallback)
+                changed = True
+                logger.info(
+                    "[pulse-gate] 旧版判断顺序已迁移为 decision_chain=%s",
+                    legacy_chain,
+                )
+
+        for key in legacy_keys:
+            if key in self.config:
+                self.config.pop(key, None)
+                changed = True
+            for block in list(self.config.values()):
+                if isinstance(block, dict) and key in block:
+                    block.pop(key, None)
+                    changed = True
+
         if not changed:
             return
         saver = getattr(self.config, "save_config", None)
@@ -541,9 +621,17 @@ class PerceptionRouterPlugin(Star):
             return default
         return default if value is None else value
 
-    def _cfg_list(self, key: str, default: str) -> List[str]:
-        raw = str(self._cfg(key, default) or "")
-        return [item.strip() for item in re.split(r"[,，\n]", raw) if item.strip()]
+    def _cfg_list(self, key: str, default: Any) -> List[str]:
+        raw = self._cfg(key, default)
+        if isinstance(raw, str) and raw.strip().startswith("["):
+            try:
+                raw = json.loads(raw)
+            except Exception:
+                pass
+        if isinstance(raw, (list, tuple, set)):
+            return [str(item).strip() for item in raw if str(item).strip()]
+        text = str(raw or "")
+        return [item.strip() for item in re.split(r"[,，\n]", text) if item.strip()]
 
     def _load_policy(self) -> Dict[str, Any]:
         path_value = str(self._cfg("policy_path", "policy.json") or "policy.json")
@@ -1074,49 +1162,87 @@ class PerceptionRouterPlugin(Star):
             raise RuntimeError("找不到 AstrBot event_queue，无法重新投递")
         await queue.put(event)
 
-    def _judge_order(self) -> str:
-        order = str(self._cfg("judge_order", "emb_first") or "emb_first").strip().lower()
-        if order not in ("emb_only", "emb_first", "llm_first", "llm_only"):
-            order = "emb_first"
-        return order
+    def _decision_chain(self) -> List[str]:
+        raw = self._cfg("decision_chain", ["llm", "emb"])
+        if isinstance(raw, str) and raw.strip().startswith("["):
+            try:
+                raw = json.loads(raw)
+            except Exception:
+                pass
+        if isinstance(raw, (list, tuple, set)):
+            items = [str(item).strip().lower() for item in raw if str(item).strip()]
+        else:
+            items = [
+                item.strip().lower()
+                for item in re.split(r"[,，\n]", str(raw or ""))
+                if item.strip()
+            ]
+        allowed = ["emb", "llm", "judge"]
+        return [item for item in items if item in allowed]
 
-    async def _judge_persona(self, event: AstrMessageEvent) -> str:
-        if not self._cfg_bool("llm_judge_persona", True):
+    def _decision_strategy(self) -> str:
+        strategy = str(
+            self._cfg("decision_strategy", "first_allow") or "first_allow"
+        ).strip().lower()
+        if strategy not in ("first_allow", "first_veto", "vote"):
+            strategy = "first_allow"
+        return strategy
+
+    def _decision_fallback(self) -> str:
+        fallback = str(
+            self._cfg("decision_fallback", "ignore") or "ignore"
+        ).strip().lower()
+        return "reply" if fallback == "reply" else "ignore"
+
+    async def _judge_persona(
+        self,
+        event: AstrMessageEvent,
+        *,
+        enabled: Optional[bool] = None,
+        limit: Optional[int] = None,
+    ) -> str:
+        if enabled is None:
+            enabled = self._cfg_bool("llm_judge_persona", True)
+        if not enabled:
             return ""
         umo = str(getattr(event, "unified_msg_origin", "") or "")
         now = time.time()
         cached = self._judge_persona_cache.get(umo)
         if cached and now - cached[0] < 300:
-            return cached[1]
-        text = ""
-        try:
-            pm = getattr(self.context, "persona_manager", None)
-            if pm is not None:
-                platform_name = event.get_platform_name()
-                result = await pm.resolve_selected_persona(
-                    umo=umo,
-                    conversation_persona_id=None,
-                    platform_name=platform_name,
-                )
-                persona = result[1] if isinstance(result, (tuple, list)) and len(result) >= 2 else None
-                if isinstance(persona, dict):
-                    text = str(persona.get("prompt") or "").strip()
-                elif persona is not None:
-                    text = str(getattr(persona, "prompt", "") or "").strip()
-        except Exception:
-            logger.debug("[pulse-gate] 读取判断人格失败", exc_info=True)
-        limit = max(0, int(self._cfg("llm_judge_persona_max_chars", 1200) or 0))
+            text = cached[1]
+        else:
+            text = ""
+            try:
+                pm = getattr(self.context, "persona_manager", None)
+                if pm is not None:
+                    platform_name = event.get_platform_name()
+                    result = await pm.resolve_selected_persona(
+                        umo=umo,
+                        conversation_persona_id=None,
+                        platform_name=platform_name,
+                    )
+                    persona = (
+                        result[1]
+                        if isinstance(result, (tuple, list)) and len(result) >= 2
+                        else None
+                    )
+                    if isinstance(persona, dict):
+                        text = str(persona.get("prompt") or "").strip()
+                    elif persona is not None:
+                        text = str(getattr(persona, "prompt", "") or "").strip()
+            except Exception:
+                logger.debug("[pulse-gate] 读取判断人格失败", exc_info=True)
+            self._judge_persona_cache[umo] = (now, text)
+        if limit is None:
+            limit = max(0, int(self._cfg("llm_judge_persona_max_chars", 1200) or 0))
         if limit and len(text) > limit:
             text = text[:limit]
-        self._judge_persona_cache[umo] = (now, text)
         return text
 
     async def _judge_llm(
         self, event: AstrMessageEvent, merged: str, state: SessionState
     ) -> Optional[Tuple[bool, str]]:
         """让 LLM 判断要不要接话、是不是对 Bot 说。失败返回 None。"""
-        if not self._cfg_bool("enable_llm_judge", False):
-            return None
         try:
             provider_id = str(self._cfg("llm_judge_provider", "") or "").strip()
             if not provider_id:
@@ -1177,20 +1303,214 @@ class PerceptionRouterPlugin(Star):
             logger.warning("[pulse-gate] LLM 判断失败: %s", exc)
             return None
 
-    def _apply_gate(
+    def _build_judge_state(
         self,
-        decision: Tuple[bool, str],
         state: SessionState,
         records: List[Record],
-        direct: bool,
-    ) -> Tuple[bool, str]:
-        allow, reason = decision
-        if not allow:
-            return False, reason
-        gate_ok, gate_reason = self._gate(state, records[-1], direct)
-        if not gate_ok:
-            return False, f"gate: {gate_reason}"
-        return True, reason
+        merged: str,
+    ) -> str:
+        count = max(1, int(self._cfg("judge_context_size", 8) or 8))
+        context = list(state.history)
+        if not context:
+            context = list(records)
+        else:
+            known = {item.message_id for item in context[-max(count, len(records)):]}
+            for item in records:
+                if item.message_id not in known:
+                    context.append(item)
+        selected = context[-count:]
+        lines: List[str] = []
+        for item in selected:
+            if item.is_bot:
+                speaker = "机器人"
+            else:
+                speaker = f"{item.sender}({item.user_id})" if item.user_id else item.sender
+            tags: List[str] = []
+            if item.mentions_bot:
+                tags.append("@bot")
+            if item.reply_to_bot:
+                tags.append("reply_bot")
+            tag = f" [{'/'.join(tags)}]" if tags else ""
+            text = str(item.text or "").strip()
+            if text:
+                lines.append(f"{speaker}{tag}: {text}")
+        if not lines:
+            lines.append(str(merged or "").strip())
+        return "\n".join(lines)
+
+    @staticmethod
+    def _post_judge_sync(
+        url: str,
+        headers: Dict[str, str],
+        payload: Dict[str, Any],
+        timeout: float,
+        proxy: str = "",
+    ) -> Dict[str, Any]:
+        import urllib.request
+
+        request = urllib.request.Request(
+            url,
+            data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            headers=headers,
+            method="POST",
+        )
+        if proxy:
+            opener = urllib.request.build_opener(
+                urllib.request.ProxyHandler({"http": proxy, "https": proxy})
+            )
+            with opener.open(request, timeout=timeout) as response:
+                return json.loads(response.read().decode("utf-8"))
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return json.loads(response.read().decode("utf-8"))
+
+    async def _judge_judge(
+        self,
+        event: AstrMessageEvent,
+        state: SessionState,
+        records: List[Record],
+        merged: str,
+    ) -> Optional[Tuple[bool, str]]:
+        """外部 Judge（TypeSafe System One / Jev）判断回复概率。"""
+        endpoint = str(self._cfg("judge_endpoint", "") or "").strip()
+        api_key = str(self._cfg("judge_api_key", "") or "").strip()
+        proxy = str(self._cfg("judge_proxy", "") or "").strip()
+        if not endpoint or not api_key:
+            if self._cfg_bool("debug", False):
+                logger.debug("[pulse-gate] JUDGE 未配置 endpoint/key，跳过")
+            return None
+
+        url = endpoint.rstrip("/")
+        if not url.endswith("/systemone"):
+            url += "/systemone"
+        model = str(self._cfg("judge_model", "jev-latest") or "jev-latest").strip()
+        threshold = self._cfg_float("judge_threshold", 0.6)
+        timeout = max(1.0, self._cfg_float("judge_timeout", 8.0))
+
+        target = ""
+        if records:
+            latest = records[-1]
+            target, kind = self._infer_target(latest, state.history)
+            if kind in (
+                "other",
+                "reply_to_other",
+                "mentions_other",
+                "third_person",
+                "recent_human_reference",
+            ):
+                return False, f"judge target: {target} ({kind})"
+
+        state_text = self._build_judge_state(state, records, merged)
+        instructions = (
+            "阅读以上对话记录，判断机器人现在是否应该主动回复最后一条消息。"
+            "如果消息是在问机器人问题、寻求帮助、@机器人、引用机器人、或明确需要机器人参与，则应该回复；"
+            "如果只是群友之间闲聊、复读、表情、与他人对话，则不应该回复。"
+            "只输出一个 0 到 1 之间的小数，表示应该回复的概率。"
+        )
+        persona = await self._judge_persona(
+            event,
+            enabled=self._cfg_bool("judge_persona", True),
+            limit=max(0, int(self._cfg("judge_persona_max_chars", 1200) or 0)),
+        )
+        if persona:
+            instructions = (
+                "机器人当前扮演的角色设定如下：\n"
+                f"--- 角色设定开始 ---\n{persona}\n--- 角色设定结束 ---\n\n"
+                f"{instructions}\n请结合这个角色的性格、说话风格和互动习惯来判断。"
+            )
+
+        cache_key = hashlib.sha1(
+            f"{url}|{model}|{state_text}|{instructions}".encode("utf-8")
+        ).hexdigest()
+        now = time.time()
+        ttl = max(0, int(self._cfg("judge_cache_ttl", 60) or 0))
+        cached = self._external_judge_cache.get(cache_key)
+        if cached and ttl > 0 and now - cached[0] <= ttl:
+            prob, latency_ms = cached[1], cached[2]
+            cached_hit = True
+        else:
+            cached_hit = False
+            payload = {
+                "model": model,
+                "state": state_text,
+                "questions": {
+                    "should_reply": {
+                        "type": "noul",
+                        "instructions": instructions,
+                    }
+                },
+            }
+            headers = {
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+                "User-Agent": "astrbot-pulse-gate/1.7",
+            }
+            started = time.perf_counter()
+            try:
+                try:
+                    import aiohttp
+
+                    async with aiohttp.ClientSession(
+                        timeout=aiohttp.ClientTimeout(total=timeout)
+                    ) as session:
+                        async with session.post(
+                            url,
+                            headers=headers,
+                            json=payload,
+                            proxy=proxy or None,
+                        ) as response:
+                            if response.status != 200:
+                                raise ValueError(f"JUDGE HTTP {response.status}")
+                            data = await response.json()
+                except ImportError:
+                    data = await asyncio.to_thread(
+                        self._post_judge_sync, url, headers, payload, timeout, proxy
+                    )
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.warning("[pulse-gate] JUDGE 判断失败: %s", exc)
+                return None
+            latency_ms = int((time.perf_counter() - started) * 1000)
+            answers = data.get("answers") if isinstance(data, dict) else None
+            if not isinstance(answers, dict):
+                logger.warning("[pulse-gate] JUDGE 响应缺少 answers")
+                return None
+            answer = answers.get("should_reply")
+            if not isinstance(answer, dict):
+                logger.warning("[pulse-gate] JUDGE 响应缺少 should_reply")
+                return None
+            raw = answer.get("noul")
+            if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+                logger.warning("[pulse-gate] JUDGE noul 非数字: %r", raw)
+                return None
+            prob = float(raw)
+            if not math.isfinite(prob) or not 0.0 <= prob <= 1.0:
+                logger.warning("[pulse-gate] JUDGE noul 超出范围: %r", raw)
+                return None
+            self._external_judge_cache[cache_key] = (now, prob, latency_ms)
+            if len(self._external_judge_cache) > 512:
+                cutoff = now - max(ttl, 60) * 4
+                self._external_judge_cache = {
+                    key: value
+                    for key, value in self._external_judge_cache.items()
+                    if value[0] >= cutoff
+                }
+
+        allow = prob >= threshold
+        shadow = self._cfg_bool("judge_shadow_mode", True)
+        logger.info(
+            "[pulse-gate] JUDGE | prob=%.3f threshold=%.2f target=%s latency=%dms%s%s | %s",
+            prob,
+            threshold,
+            target or "?",
+            latency_ms,
+            " cache" if cached_hit else "",
+            " shadow" if shadow else "",
+            merged[:60].replace("\n", " / "),
+        )
+        if shadow:
+            return None
+        return allow, f"judge prob={prob:.3f} threshold={threshold:.2f}"
 
     async def _evaluate_merged(
         self,
@@ -1200,60 +1520,103 @@ class PerceptionRouterPlugin(Star):
         merged: str,
         direct: bool,
     ) -> Tuple[bool, str]:
-        """按配置的优先级组合 LLM / embedding 判断。"""
+        """按 decision_chain 顺序组合 emb / llm / judge 三个判断模型。"""
         if direct and self._direct_bypass_enabled():
             return True, "直接 @ / 引用回复 Bot，绕过判断"
 
-        order = self._judge_order()
-        emb_on = self._cfg_bool("enable_emb_judge", True)
-        llm_on = self._cfg_bool("enable_llm_judge", False)
-        fallback = str(self._cfg("judge_fallback", "emb") or "emb").strip().lower()
+        chain = self._decision_chain()
+        strategy = self._decision_strategy()
+        fallback = self._decision_fallback()
+        if not chain:
+            return self._fallback_decision(fallback, state, records, direct)
 
-        emb_result: Optional[Tuple[bool, str]] = None
+        results: List[Tuple[str, bool, str]] = []
+        for name in chain:
+            try:
+                result = await self._run_decision_backend(
+                    name, event, state, records, merged, direct
+                )
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.warning("[pulse-gate] %s 判断异常: %s", name, exc)
+                result = None
+            if result is None:
+                continue
+            allow, reason = result
+            results.append((name, allow, reason))
+            if strategy == "first_allow" and allow:
+                return self._finish_allow(state, records, direct, name, reason)
+            if strategy == "first_veto" and not allow:
+                return False, f"{name}: {reason}"
 
-        async def emb() -> Tuple[bool, str]:
-            nonlocal emb_result
-            if emb_result is None:
-                emb_result = await self._evaluate_emb(state, records, merged, direct)
-            return emb_result
+        if not results:
+            return self._fallback_decision(fallback, state, records, direct)
 
-        def fallback_result() -> Tuple[bool, str]:
-            if fallback == "reply":
-                return True, "judge fallback=reply"
-            return False, f"judge fallback={fallback or 'ignore'}"
+        if strategy == "first_allow":
+            name, _, reason = results[-1]
+            return False, f"全部拒绝 | {name}: {reason}"
 
-        if order == "emb_only":
-            return await emb() if emb_on else fallback_result()
+        if strategy == "first_veto":
+            name, _, reason = results[-1]
+            return self._finish_allow(
+                state, records, direct, name, f"全部允许 | {reason}"
+            )
 
-        if order == "emb_first":
-            if emb_on:
-                result = await emb()
-                if result[0]:
-                    return result
-                if llm_on:
-                    llm_result = await self._judge_llm(event, merged, state)
-                    if llm_result is not None:
-                        return self._apply_gate(llm_result, state, records, direct)
-                return result
-            if llm_on:
-                llm_result = await self._judge_llm(event, merged, state)
-                if llm_result is not None:
-                    return self._apply_gate(llm_result, state, records, direct)
-            return fallback_result()
+        allow_votes = sum(1 for _, allow, _ in results if allow)
+        reject_votes = len(results) - allow_votes
+        summary = " | ".join(
+            f"{name}:{'Y' if allow else 'N'}" for name, allow, _ in results
+        )
+        if allow_votes == reject_votes:
+            return self._fallback_decision(fallback, state, records, direct)
+        if allow_votes > reject_votes:
+            return self._finish_allow(state, records, direct, "vote", summary)
+        return False, f"vote 多数拒绝 | {summary}"
 
-        # llm_first / llm_only
-        if llm_on:
-            llm_result = await self._judge_llm(event, merged, state)
-            if llm_result is not None:
-                result = self._apply_gate(llm_result, state, records, direct)
-                if result[0] or order == "llm_only" or fallback == "ignore":
-                    return result
-                if fallback == "emb" and emb_on:
-                    return await emb()
-                return result
-        if emb_on:
-            return await emb()
-        return fallback_result()
+    def _finish_allow(
+        self,
+        state: SessionState,
+        records: List[Record],
+        direct: bool,
+        source: str,
+        reason: str,
+    ) -> Tuple[bool, str]:
+        gate_ok, gate_reason = self._gate(state, records[-1], direct)
+        if not gate_ok:
+            return False, f"gate: {gate_reason}"
+        return True, f"{source}: {reason}"
+
+    def _fallback_decision(
+        self,
+        fallback: str,
+        state: SessionState,
+        records: List[Record],
+        direct: bool,
+    ) -> Tuple[bool, str]:
+        if fallback == "reply":
+            return self._finish_allow(
+                state, records, direct, "fallback", "decision fallback=reply"
+            )
+        return False, "decision fallback=ignore"
+
+    async def _run_decision_backend(
+        self,
+        name: str,
+        event: AstrMessageEvent,
+        state: SessionState,
+        records: List[Record],
+        merged: str,
+        direct: bool,
+    ) -> Optional[Tuple[bool, str]]:
+        if name == "emb":
+            return await self._evaluate_emb(state, records, merged, direct)
+        if name == "llm":
+            return await self._judge_llm(event, merged, state)
+        if name == "judge":
+            return await self._judge_judge(event, state, records, merged)
+        logger.warning("[pulse-gate] 未知决策模型: %s", name)
+        return None
 
     async def _evaluate_emb(
         self,
@@ -1305,9 +1668,6 @@ class PerceptionRouterPlugin(Star):
                             f"model target {prediction.target_class} "
                             f"BOT={bot_prob:.3f} < {target_threshold:.2f}"
                         )
-                    gate_ok, gate_reason = self._gate(state, synthetic, direct)
-                    if not gate_ok:
-                        return False, f"gate: {gate_reason}"
                     return True, (
                         f"model reply={prediction.reply_prob:.3f} "
                         f"target=BOT({bot_prob:.3f})"
@@ -1325,11 +1685,7 @@ class PerceptionRouterPlugin(Star):
         if not target_ok:
             return False, f"target: {target} | {target_reason}"
 
-        gate_ok, gate_reason = self._gate(state, synthetic, direct)
-        if not gate_ok:
-            return False, f"gate: {gate_reason}"
-
-        return True, f"intent/target/gate 通过 | target={target}"
+        return True, f"intent/target 通过 | target={target}"
 
     async def _perceive_now(
         self,
@@ -1551,11 +1907,46 @@ class PerceptionRouterPlugin(Star):
                 text,
             )
 
+    @filter.command("pulse_judge", alias={"judge测试"})
+    @filter.permission_type(filter.PermissionType.ADMIN)
+    async def pulse_judge_test(self, event: AstrMessageEvent, text: str = ""):
+        """用当前 judge 配置判定一段文本，便于验证端点 / Key / 代理。"""
+        content = (text or "").strip()
+        if not content:
+            yield event.plain_result("用法：/pulse_judge <要判断的文本>")
+            return
+        try:
+            is_private = bool(event.is_private_chat())
+        except Exception:
+            is_private = False
+        record = Record(
+            message_id=f"pulse-judge-{int(time.time() * 1000)}",
+            sender=str(event.get_sender_name() or event.get_sender_id() or "unknown"),
+            user_id=str(event.get_sender_id() or ""),
+            text=content,
+            is_private=is_private,
+        )
+        state = self._session(event)
+        result = await self._judge_judge(event, state, [record], content)
+        if result is None:
+            yield event.plain_result(
+                "judge: 无结果（未配置 / 影子模式 / 请求失败，详见日志）"
+            )
+            return
+        allow, reason = result
+        yield event.plain_result(
+            f"judge: {'REPLY' if allow else 'IGNORE'} | {reason}"
+        )
+
     @filter.command("pulse", alias={"心跳感知", "nodebot"})
     async def nodebot_status(self, event: AstrMessageEvent):
+        judge_state = "on" if str(self._cfg("judge_api_key", "") or "").strip() else "off"
         yield event.plain_result(
             "pulse gate\n"
             f"enabled={self._cfg('enabled', True)} enforce={self._cfg('enforce', False)}\n"
+            f"decision={self._decision_chain()} strategy={self._decision_strategy()}\n"
+            f"judge={judge_state} model={self._cfg('judge_model', 'jev-latest')} "
+            f"shadow={self._cfg_bool('judge_shadow_mode', True)}\n"
             f"bge={self.bge.endpoint}\n"
             f"policy={self._cfg('policy_path', 'policy.json')}\n"
             f"sessions={len(self.sessions)}"

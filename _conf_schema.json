@@ -153,44 +153,129 @@
       }
     }
   },
-  "order": {
+  "decision": {
     "type": "object",
-    "description": "判断顺序",
-    "hint": "Embedding / LLM 判断器的开关、优先级和回退。",
+    "description": "决策模型",
+    "hint": "按顺序选择启用的判断模型；选中即开启，列表顺序即优先级。",
     "items": {
-      "enable_emb_judge": {
-        "type": "bool",
-        "description": "启用 embedding/BGE 判断",
-        "default": true
-      },
-      "enable_llm_judge": {
-        "type": "bool",
-        "description": "启用 LLM 判断",
-        "default": false,
-        "hint": "每条需要判断的消息会额外调用一次 LLM，注意成本。"
-      },
-      "judge_order": {
-        "type": "string",
-        "description": "判断优先级",
-        "default": "emb_first",
-        "options": [
-          "emb_only",
-          "emb_first",
-          "llm_first",
-          "llm_only"
-        ],
-        "hint": "emb_only=只用向量；emb_first=向量优先、边界时问 LLM；llm_first=LLM 优先、失败回退向量；llm_only=只用 LLM。"
-      },
-      "judge_fallback": {
-        "type": "string",
-        "description": "判断失败时的回退",
-        "default": "emb",
+      "decision_chain": {
+        "type": "list",
+        "description": "决策模型顺序",
         "options": [
           "emb",
+          "llm",
+          "judge"
+        ],
+        "default": [
+          "llm",
+          "emb"
+        ],
+        "hint": "原生多选。emb=向量/本地模型；llm=AstrBot LLM 判断；judge=外部 Judge（Jev System One）。选中顺序作为优先级；取消勾选即关闭。",
+        "labels": [
+          "向量/本地模型 emb",
+          "AstrBot LLM 判断",
+          "外部 Judge / Jev"
+        ]
+      },
+      "decision_strategy": {
+        "type": "string",
+        "description": "组合策略",
+        "options": [
+          "first_allow",
+          "first_veto",
+          "vote"
+        ],
+        "default": "first_allow",
+        "hint": "first_allow=按顺序找第一个允许的模型（前面的拒绝可被后面的允许覆盖）；first_veto=一票否决；vote=多数通过。",
+        "labels": [
+          "按顺序找允许（推荐）",
+          "一票否决",
+          "多数投票"
+        ]
+      },
+      "decision_fallback": {
+        "type": "string",
+        "description": "无结果时",
+        "options": [
           "ignore",
           "reply"
         ],
-        "hint": "emb=回退向量判断；ignore=不回复；reply=直接放行。"
+        "default": "ignore",
+        "hint": "所有模型都不可用/超时/影子模式时，默认忽略还是回复。",
+        "labels": [
+          "忽略",
+          "回复"
+        ]
+      }
+    }
+  },
+  "judge": {
+    "type": "object",
+    "description": "外部 Judge",
+    "hint": "兼容 TypeSafe System One / Jev。端点填到 /v1 或 /systemone 均可，插件会自动补 /systemone。",
+    "items": {
+      "judge_endpoint": {
+        "type": "string",
+        "description": "Judge 端点",
+        "default": "https://api.typesafe.ai/v1/systemone",
+        "hint": "官方：https://api.typesafe.ai/v1/systemone；OpenRouter：https://openrouter.ai/api/v1；OpenCode Zen：https://opencode.ai/zen/v1/systemone。"
+      },
+      "judge_proxy": {
+        "type": "string",
+        "description": "Judge 代理",
+        "default": "",
+        "hint": "可选，例如 http://192.168.10.240:7891。OpenCode Zen 等端点可能受地区限制，需要代理。"
+      },
+      "judge_api_key": {
+        "type": "string",
+        "description": "Judge API Key",
+        "default": "",
+        "secret": true,
+        "hint": "TypeSafe / OpenRouter / OpenCode Zen 的 Key。留空时 judge 后端自动跳过。"
+      },
+      "judge_model": {
+        "type": "string",
+        "description": "Judge 模型",
+        "default": "jev-latest",
+        "hint": "官方用 jev-latest；OpenRouter 用 typesafe/jev-1.14；OpenCode Zen 免费档用 jev-1.13-free。"
+      },
+      "judge_threshold": {
+        "type": "float",
+        "description": "Judge 回复阈值",
+        "default": 0.6,
+        "hint": "judge 返回的 noul 概率 >= 该值时视为允许回复。"
+      },
+      "judge_timeout": {
+        "type": "float",
+        "description": "Judge 超时（秒）",
+        "default": 8.0
+      },
+      "judge_context_size": {
+        "type": "int",
+        "description": "Judge 上下文条数",
+        "default": 8
+      },
+      "judge_persona": {
+        "type": "bool",
+        "description": "注入人格",
+        "default": true
+      },
+      "judge_persona_max_chars": {
+        "type": "int",
+        "description": "人格最大字数",
+        "default": 1200
+      },
+      "judge_shadow_mode": {
+        "type": "bool",
+        "description": "Judge 影子模式",
+        "default": true,
+        "hint": "开启后只记录概率，不参与最终决策；确认稳定后再关闭。"
+      },
+      "judge_cache_ttl": {
+        "type": "int",
+        "description": "Judge 缓存秒数",
+        "default": 60,
+        "hint": "相同 state 在缓存时间内不重复请求。"
       }
     }
   },
@@ -203,7 +288,11 @@
         "type": "string",
         "description": "Embedding Provider ID",
         "default": "",
-        "hint": "选择 AstrBot 的 embedding provider；留空使用第一个可用 provider。插件加载时会自动列出当前可用 ID。"
+        "hint": "选择 AstrBot 的 embedding provider；留空使用第一个可用 provider。插件加载时会自动列出当前可用 ID。",
+        "options": [
+          "@cf bge-base-en-v1.5",
+          "local"
+        ]
       },
       "use_model": {
         "type": "bool",

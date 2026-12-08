@@ -59,6 +59,7 @@ AstrBot WebUI → 插件 → 心跳感知。
 - `cooldown_messages` / `cooldown_seconds`：回复后的冷却。
 - `budget_window_seconds` / `max_replies`：每群回复预算。
 - `bot_names`：Bot 的别名，用于 @、当面称呼、第三人称提及识别。
+- `decision_chain`：三个判断模型的原生多选，选中顺序即优先级。
 - `allow_ambiguous_target`：默认关闭。目标不明确时直接忽略，避免“历史里提过一次 Bot，之后每条都激活”。
 - `bypass_direct_address`：默认开启。直接 `@bot`、引用回复 Bot 绕过 BGE、冷却和预算，但仍然参与心跳合并。
 
@@ -120,10 +121,12 @@ AstrBot WebUI → 插件 → 心跳感知。
 ```text
 /pulse
 /心跳感知
-/nodebot   # 兼容旧命令
+/nodebot          # 兼容旧命令
+/pulse_judge 文本 # 管理员：用当前 judge 配置判定一段文本
 ```
 
-查看插件状态、embedding provider、策略文件和会话数。
+`/pulse` 查看插件状态、decision_chain、judge 是否配置、embedding provider、策略文件和会话数。
+`/pulse_judge` 用于验证外部 Judge 的端点 / Key / 代理是否可用。
 
 ## 意图模型
 
@@ -177,40 +180,77 @@ data/plugin_data/astrbot_plugin_pulse_gate/review.jsonl
 配置页现在分为：
 
 ```text
-基础与范围 / 感知 / 心跳与回复 / 判断顺序 / 向量判断 / LLM 判断 / 调试与人工检查
+基础与范围 / 感知 / 心跳与回复 / 决策模型 / 外部 Judge / 向量判断 / LLM 判断 / 调试与人工检查
 ```
 
 `embedding_provider_id` 的下拉选项由插件加载时自动写入 schema；如果页面还是输入框，刷新一次配置页。
 
-## 判断优先级
+## 决策模型
 
-支持两种判断器，可单独开关、设置优先级和回退：
+配置页用原生多选选择框管理三个判断模型：
 
-```json
-"enable_emb_judge": true,
-"enable_llm_judge": false,
-"judge_order": "emb_first",
-"judge_fallback": "emb",
-"llm_judge_provider": "",
-"llm_judge_threshold": 0.6,
-"llm_judge_timeout": 15,
-"llm_shadow_mode": true
+```text
+emb    向量 / 本地模型（BGE + 逻辑回归 + 模板回退）
+llm    AstrBot LLM 判断（任意 Provider）
+judge  外部 Judge（TypeSafe System One / Jev）
 ```
 
-| 模式 | 行为 |
-|---|---|
-| `emb_only` | 只用 embedding/BGE |
-| `emb_first` | 向量优先；向量拒绝时再问 LLM |
-| `llm_first` | LLM 优先；失败或拒绝时回退 |
-| `llm_only` | 只用 LLM |
+```json
+"decision_chain": ["llm", "emb"],
+"decision_strategy": "first_allow",
+"decision_fallback": "ignore"
+```
 
-`judge_fallback`：
+- 选中即开启，取消勾选即关闭。
+- 列表顺序就是优先级。
+- `first_allow`：按顺序找第一个允许的模型；前面的拒绝可以被后面的允许覆盖。
+- `first_veto`：一票否决。
+- `vote`：多数通过；平票走 `decision_fallback`。
+- `decision_fallback`：所有模型都不可用、超时或处于影子模式时，`ignore` 或 `reply`。
 
-- `emb`：回退向量判断
-- `ignore`：直接不回复
-- `reply`：直接放行
+每个判断模型仍然可以单独开影子模式：
 
-`llm_shadow_mode=true` 时只记录 LLM 判断，不实际生效，适合先观察成本和准确率。
+```json
+"shadow_mode": true,          // emb 的本地模型
+"llm_shadow_mode": true,      // llm
+"judge_shadow_mode": true     // judge
+```
+
+## 外部 Judge（Jev）
+
+`judge` 后端使用 TypeSafe System One 协议，返回 `0–1` 的 `noul` 概率。
+
+```json
+"judge_endpoint": "https://api.typesafe.ai/v1/systemone",
+"judge_proxy": "",
+"judge_api_key": "",
+"judge_model": "jev-latest",
+"judge_threshold": 0.6,
+"judge_timeout": 8,
+"judge_context_size": 8,
+"judge_persona": true,
+"judge_persona_max_chars": 1200,
+"judge_shadow_mode": true,
+"judge_cache_ttl": 60
+```
+
+端点可以填到 `/v1` 或 `/systemone`，插件会自动补 `/systemone`。
+
+常见组合：
+
+| 来源 | 端点 | 模型 |
+|---|---|---|
+| TypeSafe 官方 | `https://api.typesafe.ai/v1/systemone` | `jev-latest` |
+| OpenRouter | `https://openrouter.ai/api/v1` | `typesafe/jev-1.14` |
+| OpenCode Zen | `https://opencode.ai/zen/v1/systemone` | `jev-1.13-free` |
+
+`judge_proxy` 用于地区受限或需要代理的端点，例如：
+
+```text
+http://192.168.10.240:7891
+```
+
+`judge` 的 target 仍然走规则：明确对别人说 / 引用别人 / 第三人称提及会直接拒绝；其余交给 Jev 判断回复概率。
 
 ## 合并消息的注入方式
 
