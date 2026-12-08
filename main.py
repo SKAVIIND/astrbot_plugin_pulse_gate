@@ -386,8 +386,12 @@ class PerceptionRouterPlugin(Star):
             for provider in providers:
                 if provider.meta().id == provider_id:
                     return provider
-            logger.warning("[pulse-gate] 未找到 embedding provider: %s", provider_id)
-            return None
+            logger.warning(
+                "[pulse-gate] 未找到 embedding provider %s，回退到 %s",
+                provider_id,
+                providers[0].meta().id,
+            )
+            return providers[0]
         return providers[0]
 
     def _load_model(self) -> None:
