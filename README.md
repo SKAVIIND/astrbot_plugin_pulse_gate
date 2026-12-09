@@ -150,6 +150,15 @@ AstrBot WebUI → 插件 → 心跳感知。
 - `reply_threshold`：接话概率阈值，越高越少说话
 - `target_threshold`：目标为 Bot 的概率阈值
 
+`emb` 的 embedding provider 与模型维度绑定：
+
+```text
+当前模型：bge-small-zh-v1.5 / 512 维，对应 local
+@cf bge-base-en-v1.5 是 768 维，不能直接套当前模型
+```
+
+如果 `embedding_provider_id` 留空，插件会选择维度匹配的 provider，并把实际使用的 ID 写回配置，避免 UI 显示空值。选择 768 维 provider 时，本地模型会被禁用，`emb` 自动改用 BGE 模板相似度；要保留训练模型请继续用 `local`。
+
 训练脚本和模型说明见 `training/README.md`。
 
 ## Provider 与人工检查
@@ -222,6 +231,7 @@ judge  外部 Judge（TypeSafe System One / Jev）
 
 ```json
 "judge_endpoint": "https://api.typesafe.ai/v1/systemone",
+"judge_protocol": "auto",
 "judge_proxy": "",
 "judge_api_key": "",
 "judge_model": "jev-latest",
@@ -238,11 +248,23 @@ judge  外部 Judge（TypeSafe System One / Jev）
 
 常见组合：
 
-| 来源 | 端点 | 模型 |
-|---|---|---|
-| TypeSafe 官方 | `https://api.typesafe.ai/v1/systemone` | `jev-latest` |
-| OpenRouter | `https://openrouter.ai/api/v1` | `typesafe/jev-1.14` |
-| OpenCode Zen | `https://opencode.ai/zen/v1/systemone` | `jev-1.13-free` |
+| 来源 | 端点 | 协议 | 模型 |
+|---|---|---|---|
+| TypeSafe 官方 | `https://api.typesafe.ai/v1/systemone` | `systemone` | `jev-latest` |
+| OpenRouter | `https://openrouter.ai/api/v1` | `systemone` | `typesafe/jev-1.14` |
+| OpenCode Zen | `https://opencode.ai/zen/v1/systemone` | `systemone` | `jev-1.13-free` |
+| Felo Decisions | `https://openapi.felo.ai/api/v1` | `felo` / `auto` | `microsoft-decision-1.1` 等 decisions 模型 |
+| OpenAI 兼容 | `https://api.example.com/v1` | `openai` | 任意 chat 模型 |
+
+`judge_protocol=auto` 时：
+
+```text
+openapi.felo.ai -> /decisions
+以 /chat/completions 结尾 -> openai
+其他 -> /systemone
+```
+
+注意：Felo 的 `decisions-fast:free` 在当前 Key/通道下可能返回 404；如果遇到 404，先在 `/api/v1/models` 里确认该 Key 可用的 decisions 模型（例如 `microsoft-decision-1.1`）。
 
 `judge_proxy` 用于地区受限或需要代理的端点，例如：
 

@@ -87,10 +87,10 @@ CONFIG_SECTIONS: Dict[str, List[str]] = {
         "decision_chain", "decision_strategy", "decision_fallback",
     ],
     "judge": [
-        "judge_endpoint", "judge_proxy", "judge_api_key", "judge_model",
-        "judge_threshold", "judge_timeout", "judge_context_size",
-        "judge_persona", "judge_persona_max_chars", "judge_shadow_mode",
-        "judge_cache_ttl",
+        "judge_endpoint", "judge_protocol", "judge_proxy", "judge_api_key",
+        "judge_model", "judge_threshold", "judge_timeout",
+        "judge_context_size", "judge_persona", "judge_persona_max_chars",
+        "judge_shadow_mode", "judge_cache_ttl",
     ],
     "vector": [
         "embedding_provider_id", "use_model", "shadow_mode", "model_path",
@@ -280,6 +280,13 @@ class PerceptionRouterPlugin(Star):
             except Exception:
                 logger.info("[pulse-gate] 使用 AstrBot embedding provider")
         self._load_model()
+        if self.embedding_provider is not None:
+            try:
+                self._persist_embedding_provider(
+                    self.embedding_provider.meta().id
+                )
+            except Exception:
+                logger.debug("[pulse-gate] 写回 embedding provider 失败", exc_info=True)
         try:
             await self.bge.embed_async(
                 self.intent_labels["REPLY"]
@@ -402,6 +409,29 @@ class PerceptionRouterPlugin(Star):
             return providers[0]
         return providers[0]
 
+    def _persist_embedding_provider(self, provider_id: str) -> None:
+        """把实际使用的 provider 写回配置，避免 UI 显示空值。"""
+        provider_id = str(provider_id or "").strip()
+        if not provider_id:
+            return
+        try:
+            current = str(self._cfg("embedding_provider_id", "") or "").strip()
+            if current == provider_id:
+                return
+            vector = self.config.get("vector")
+            if not isinstance(vector, dict):
+                vector = {}
+                self.config["vector"] = vector
+            vector["embedding_provider_id"] = provider_id
+            saver = getattr(self.config, "save_config", None)
+            if callable(saver):
+                saver()
+            logger.info(
+                "[pulse-gate] 已写入 embedding_provider_id=%s", provider_id
+            )
+        except Exception:
+            logger.debug("[pulse-gate] 保存 embedding_provider_id 失败", exc_info=True)
+
     def _load_model(self) -> None:
         if not self._cfg_bool("use_model", True):
             logger.info("[pulse-gate] 模型已关闭（use_model=false）")
@@ -429,6 +459,9 @@ class PerceptionRouterPlugin(Star):
                                 logger.info(
                                     "[pulse-gate] 自动切换到维度匹配的 embedding provider: %s",
                                     candidate.meta().id,
+                                )
+                                self._persist_embedding_provider(
+                                    candidate.meta().id
                                 )
                                 break
                     except Exception:
@@ -1239,6 +1272,60 @@ class PerceptionRouterPlugin(Star):
             text = text[:limit]
         return text
 
+    @staticmethod
+    def _extract_json_object(text: str) -> Optional[Dict[str, Any]]:
+        text = str(text or "")
+        start = text.find("{")
+        while start >= 0:
+            try:
+                obj, _ = json.JSONDecoder().raw_decode(text[start:])
+                if isinstance(obj, dict):
+                    return obj
+            except Exception:
+                pass
+            start = text.find("{", start + 1)
+        return None
+
+    @staticmethod
+    def _parse_judge_probability(text: str) -> Optional[float]:
+        text = str(text or "").strip()
+        if not text:
+            return None
+        obj = PerceptionRouterPlugin._extract_json_object(text)
+        if isinstance(obj, dict):
+            for key in (
+                "noul",
+                "probability",
+                "prob",
+                "score",
+                "value",
+                "reply",
+                "decision",
+                "allow",
+                "should_reply",
+            ):
+                value = obj.get(key)
+                if isinstance(value, bool):
+                    return 1.0 if value else 0.0
+                if isinstance(value, (int, float)):
+                    number = float(value)
+                    if 0.0 <= number <= 1.0:
+                        return number
+        match = re.search(r"(?:0(?:\.\d+)?|1(?:\.0+)?)", text)
+        if match:
+            try:
+                number = float(match.group(0))
+                if 0.0 <= number <= 1.0:
+                    return number
+            except Exception:
+                pass
+        lowered = text.lower()
+        if any(token in lowered for token in ("true", "yes", "allow", "reply", "回复")):
+            return 1.0
+        if any(token in lowered for token in ("false", "no", "ignore", "reject", "不回复")):
+            return 0.0
+        return None
+
     async def _judge_llm(
         self, event: AstrMessageEvent, merged: str, state: SessionState
     ) -> Optional[Tuple[bool, str]]:
@@ -1278,12 +1365,22 @@ class PerceptionRouterPlugin(Star):
                 timeout=float(self._cfg("llm_judge_timeout", 15) or 15),
             )
             content = str(getattr(response, "completion_text", "") or "")
-            match = re.search(r"\{.*\}", content, re.S)
-            if not match:
+            data = self._extract_json_object(content)
+            if not isinstance(data, dict):
                 raise ValueError("no json")
-            data = json.loads(match.group(0))
             reply_raw = data.get("reply", 0)
-            reply = bool(reply_raw) if isinstance(reply_raw, bool) else bool(int(reply_raw or 0))
+            if isinstance(reply_raw, bool):
+                reply = reply_raw
+            elif isinstance(reply_raw, (int, float)):
+                reply = bool(int(reply_raw))
+            else:
+                reply = str(reply_raw).strip().lower() in (
+                    "1",
+                    "true",
+                    "yes",
+                    "reply",
+                    "allow",
+                )
             target = str(data.get("target", "OTHER") or "OTHER").upper()
             try:
                 confidence = float(data.get("confidence", 0.5))
@@ -1370,7 +1467,7 @@ class PerceptionRouterPlugin(Star):
         records: List[Record],
         merged: str,
     ) -> Optional[Tuple[bool, str]]:
-        """外部 Judge（TypeSafe System One / Jev）判断回复概率。"""
+        """外部 Judge（TypeSafe System One / Jev / Felo / OpenAI）判断回复概率。"""
         endpoint = str(self._cfg("judge_endpoint", "") or "").strip()
         api_key = str(self._cfg("judge_api_key", "") or "").strip()
         proxy = str(self._cfg("judge_proxy", "") or "").strip()
@@ -1379,9 +1476,29 @@ class PerceptionRouterPlugin(Star):
                 logger.debug("[pulse-gate] JUDGE 未配置 endpoint/key，跳过")
             return None
 
-        url = endpoint.rstrip("/")
-        if not url.endswith("/systemone"):
-            url += "/systemone"
+        protocol = str(self._cfg("judge_protocol", "auto") or "auto").strip().lower()
+        if protocol not in ("auto", "systemone", "felo", "openai"):
+            protocol = "auto"
+        base = endpoint.rstrip("/")
+        if protocol == "auto":
+            lowered = base.lower()
+            if "felo.ai" in lowered or "felo" in lowered:
+                protocol = "felo"
+            elif lowered.endswith("/chat/completions"):
+                protocol = "openai"
+            else:
+                protocol = "systemone"
+        if protocol == "felo":
+            url = base if base.endswith("/decisions") else base + "/decisions"
+        elif protocol == "openai":
+            url = (
+                base
+                if base.endswith("/chat/completions")
+                else base + "/chat/completions"
+            )
+        else:
+            url = base if base.endswith("/systemone") else base + "/systemone"
+
         model = str(self._cfg("judge_model", "jev-latest") or "jev-latest").strip()
         threshold = self._cfg_float("judge_threshold", 0.6)
         timeout = max(1.0, self._cfg_float("judge_timeout", 8.0))
@@ -1419,7 +1536,7 @@ class PerceptionRouterPlugin(Star):
             )
 
         cache_key = hashlib.sha1(
-            f"{url}|{model}|{state_text}|{instructions}".encode("utf-8")
+            f"{protocol}|{url}|{model}|{state_text}|{instructions}".encode("utf-8")
         ).hexdigest()
         now = time.time()
         ttl = max(0, int(self._cfg("judge_cache_ttl", 60) or 0))
@@ -1429,16 +1546,34 @@ class PerceptionRouterPlugin(Star):
             cached_hit = True
         else:
             cached_hit = False
-            payload = {
-                "model": model,
-                "state": state_text,
-                "questions": {
-                    "should_reply": {
-                        "type": "noul",
-                        "instructions": instructions,
+            if protocol == "openai":
+                system_prompt = (
+                    f"{instructions}\n只输出一个 0 到 1 之间的小数，不要输出其他内容。"
+                )
+                payload = {
+                    "model": model,
+                    "temperature": 0,
+                    "max_tokens": 32,
+                    "messages": [
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": state_text},
+                    ],
+                }
+            else:
+                question: Dict[str, Any] = {
+                    "type": "noul",
+                    "instructions": instructions,
+                }
+                if protocol == "felo":
+                    question["criteria"] = {
+                        "true": "应该回复",
+                        "false": "不应该回复",
                     }
-                },
-            }
+                payload = {
+                    "model": model,
+                    "state": state_text,
+                    "questions": {"should_reply": question},
+                }
             headers = {
                 "Authorization": f"Bearer {api_key}",
                 "Content-Type": "application/json",
@@ -1471,21 +1606,33 @@ class PerceptionRouterPlugin(Star):
                 logger.warning("[pulse-gate] JUDGE 判断失败: %s", exc)
                 return None
             latency_ms = int((time.perf_counter() - started) * 1000)
-            answers = data.get("answers") if isinstance(data, dict) else None
-            if not isinstance(answers, dict):
-                logger.warning("[pulse-gate] JUDGE 响应缺少 answers")
+            if protocol == "openai":
+                choices = data.get("choices") if isinstance(data, dict) else None
+                content = ""
+                if isinstance(choices, list) and choices:
+                    message = choices[0].get("message") if isinstance(choices[0], dict) else None
+                    if isinstance(message, dict):
+                        content = str(message.get("content") or "")
+                prob = self._parse_judge_probability(content)
+            else:
+                answers = data.get("answers") if isinstance(data, dict) else None
+                answer = answers.get("should_reply") if isinstance(answers, dict) else None
+                raw = answer.get("noul") if isinstance(answer, dict) else None
+                if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+                    prob = (
+                        self._parse_judge_probability(
+                            json.dumps(answer, ensure_ascii=False)
+                        )
+                        if isinstance(answer, dict)
+                        else None
+                    )
+                else:
+                    prob = float(raw)
+            if prob is None:
+                logger.warning("[pulse-gate] JUDGE 响应无法解析概率")
                 return None
-            answer = answers.get("should_reply")
-            if not isinstance(answer, dict):
-                logger.warning("[pulse-gate] JUDGE 响应缺少 should_reply")
-                return None
-            raw = answer.get("noul")
-            if isinstance(raw, bool) or not isinstance(raw, (int, float)):
-                logger.warning("[pulse-gate] JUDGE noul 非数字: %r", raw)
-                return None
-            prob = float(raw)
             if not math.isfinite(prob) or not 0.0 <= prob <= 1.0:
-                logger.warning("[pulse-gate] JUDGE noul 超出范围: %r", raw)
+                logger.warning("[pulse-gate] JUDGE 概率超出范围: %r", prob)
                 return None
             self._external_judge_cache[cache_key] = (now, prob, latency_ms)
             if len(self._external_judge_cache) > 512:
@@ -1499,7 +1646,8 @@ class PerceptionRouterPlugin(Star):
         allow = prob >= threshold
         shadow = self._cfg_bool("judge_shadow_mode", True)
         logger.info(
-            "[pulse-gate] JUDGE | prob=%.3f threshold=%.2f target=%s latency=%dms%s%s | %s",
+            "[pulse-gate] JUDGE | %s prob=%.3f threshold=%.2f target=%s latency=%dms%s%s | %s",
+            protocol,
             prob,
             threshold,
             target or "?",
@@ -1510,7 +1658,7 @@ class PerceptionRouterPlugin(Star):
         )
         if shadow:
             return None
-        return allow, f"judge prob={prob:.3f} threshold={threshold:.2f}"
+        return allow, f"judge[{protocol}] prob={prob:.3f} threshold={threshold:.2f}"
 
     async def _evaluate_merged(
         self,

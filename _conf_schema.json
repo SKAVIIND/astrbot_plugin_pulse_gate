@@ -218,7 +218,25 @@
         "type": "string",
         "description": "Judge 端点",
         "default": "https://api.typesafe.ai/v1/systemone",
-        "hint": "官方：https://api.typesafe.ai/v1/systemone；OpenRouter：https://openrouter.ai/api/v1；OpenCode Zen：https://opencode.ai/zen/v1/systemone。"
+        "hint": "官方：https://api.typesafe.ai/v1/systemone；OpenRouter：https://openrouter.ai/api/v1；OpenCode Zen：https://opencode.ai/zen/v1/systemone；Felo Decisions：https://openapi.felo.ai/api/v1。"
+      },
+      "judge_protocol": {
+        "type": "string",
+        "description": "Judge 协议",
+        "options": [
+          "auto",
+          "systemone",
+          "felo",
+          "openai"
+        ],
+        "default": "auto",
+        "labels": [
+          "自动识别",
+          "TypeSafe / Jev System One",
+          "Felo Decisions",
+          "OpenAI Chat Completions"
+        ],
+        "hint": "auto：openapi.felo.ai 走 /decisions，其余走 /systemone。也可手动指定。"
       },
       "judge_proxy": {
         "type": "string",
@@ -237,7 +255,7 @@
         "type": "string",
         "description": "Judge 模型",
         "default": "jev-latest",
-        "hint": "官方用 jev-latest；OpenRouter 用 typesafe/jev-1.14；OpenCode Zen 免费档用 jev-1.13-free。"
+        "hint": "Jev：jev-latest / typesafe/jev-1.14 / jev-1.13-free；Felo：microsoft-decision-1.1 等 decisions 模型。decisions-fast:free 可能因 Key/通道返回 404。"
       },
       "judge_threshold": {
         "type": "float",
