@@ -1160,22 +1160,51 @@ class PerceptionRouterPlugin(Star):
     async def inject_merged_text(self, event: AstrMessageEvent, req: Any):
         """把合并的多条消息作为临时用户内容注入，不改写原事件。"""
         merged = ""
+        prior = None
         try:
             merged = str(event.get_extra("_heartbeat_merged_text") or "").strip()
+            prior = event.get_extra("_heartbeat_merged_prior_text", None)
         except Exception:
             merged = ""
-        if not merged:
-            return
+            prior = None
         try:
             event.set_extra("_heartbeat_merged_text", "")
+            event.set_extra("_heartbeat_merged_prior_text", "")
         except Exception:
             pass
+        if not merged:
+            return
+
+        parts = getattr(req, "extra_user_content_parts", None) or []
+        has_group_context = False
+        for part in parts:
+            if isinstance(part, dict):
+                text = part.get("text")
+            else:
+                text = getattr(part, "text", None)
+            if isinstance(text, str) and (
+                "--- BEGIN CONTEXT ---" in text
+                or "<background_context" in text
+            ):
+                has_group_context = True
+                break
+        if has_group_context:
+            logger.debug("[pulse-gate] 已有群聊上下文，跳过合并消息注入")
+            return
+
+        # 当前消息已经在 req.prompt 中，这里只补充更早的合并消息。
+        if prior is not None:
+            text_to_inject = str(prior or "").strip()
+        else:
+            text_to_inject = merged
+        if not text_to_inject:
+            return
         try:
             from astrbot.core.agent.message import TextPart
 
-            part = TextPart(text=f"[本轮合并消息]\n{merged}").mark_as_temp()
+            part = TextPart(text=f"[本轮合并消息]\n{text_to_inject}").mark_as_temp()
             req.extra_user_content_parts.append(part)
-            logger.debug("[pulse-gate] 已注入合并消息 %d 字", len(merged))
+            logger.debug("[pulse-gate] 已注入合并消息 %d 字", len(text_to_inject))
         except Exception:
             logger.warning("[pulse-gate] 注入合并消息失败", exc_info=True)
 
@@ -1924,6 +1953,15 @@ class PerceptionRouterPlugin(Star):
             self._rewrite_event(
                 event, merged, direct, quote_id, len(records), extra_components
             )
+            prior = ""
+            if len(records) > 1:
+                prior = separator.join(
+                    f"{item.sender}: {item.text}" for item in records[:-1]
+                ).strip()
+            try:
+                event.set_extra("_heartbeat_merged_prior_text", prior)
+            except Exception:
+                logger.debug("[pulse-gate] 设置合并前置消息失败", exc_info=True)
             await self._requeue_event(event)
             logger.info(
                 "[pulse-gate] HEARTBEAT REPLY | %d 条消息 | %s | %s",
